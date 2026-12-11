@@ -1,6 +1,8 @@
 # local-llm-optimizations
 
-Configs and tweaks that make a local LLM fast on a modest PC. Current setup: **Qwen4-35B-A3B** (35B MoE, 3B active, uncensored) on a desktop with an RTX 3070 8 GB and 32 GB RAM — ~90 tok/s writing new code, ~1237 tok/s prefill, 128K context, images. Everything runs on the machine; no cloud.
+Configs and tweaks that make a local LLM fast on a modest PC. Current setup: **Qwen4-35B-A3B** (35B MoE, 3B active, uncensored) on a desktop with an RTX 3070 8 GB and 32 GB DDR4-3200 RAM (4x 8 GB) — ~90 tok/s writing new code, ~1237 tok/s prefill, 128K context, images. Everything runs on the machine; no cloud.
+
+The RAM matters as much as the GPU here: the model's expert weights stay in system memory, so RAM speed and capacity directly set the tokens/second. `gpu/ram-overclock.md` is the plan to push the mixed DDR4 kits from 3200 to 3600 MT/s (~8-12% expected).
 
 ## Speeds (measured, cold cache unless noted)
 
