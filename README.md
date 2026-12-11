@@ -1,44 +1,63 @@
 # local-llm-optimizations
 
-Configs and tweaks that make a local LLM fast on a modest PC. Current setup: **Qwen4-35B-A3B** (35B MoE, 3B active, uncensored) on a desktop with an RTX 3070 8 GB and 32 GB DDR4-3200 RAM (4x 8 GB) — ~90 tok/s writing new code, ~1237 tok/s prefill, 128K context, images. Everything runs on the machine; no cloud.
+How to get more tokens/second out of a local LLM on modest hardware, with a complete working example. The techniques below apply to any single-GPU desktop; the folders hold the exact configs from the reference machine (Qwen4-35B-A3B on an RTX 3070 8 GB + 32 GB DDR4, ~90 tok/s writing, 128K context, images). Everything runs on the machine — no cloud.
 
-The RAM matters as much as the GPU here: the model's expert weights stay in system memory, so RAM speed and capacity directly set the tokens/second. `gpu/ram-overclock.md` is the plan to push the mixed DDR4 kits from 3200 to 3600 MT/s (~8-12% expected).
+## First, find your bottleneck
 
-## Speeds (measured, cold cache unless noted)
+Local LLM speed is rarely "the model is slow." It's one of four limits:
+
+- **VRAM capacity** — the model + KV cache doesn't fit on the GPU.
+- **Memory bandwidth** — the model fits, but weights stream too slowly. This is the real limit on most desktops.
+- **RAM capacity** — not enough system memory to hold what won't fit on the GPU.
+- **Disk** — model load / cold-start time.
+
+Check with `nvidia-smi`, your VRAM/RAM sizes, and a quick tokens/sec run (`llama-cpp/bench-models.py` shows how). Almost every technique below buys bandwidth or capacity, because those are what cap a single desktop GPU.
+
+## Techniques that work
+
+Ordered by how much they usually help. Each points to the folder with the concrete config.
+
+1. **Pick a model with a small *active* size (MoE).** A mixture-of-experts model activates only a few billion parameters per token, so it reads far fewer bytes per token than a dense model of the same total size. On bandwidth-bound hardware this is the single biggest lever — see "Tried and rejected" for what a dense model costs.
+2. **Split the model: attention on the GPU, experts in RAM.** Keep the bandwidth-critical parts (attention, KV cache, embeddings) on the GPU and stream expert weights from system RAM (`cpu-moe`). This runs a model much larger than your VRAM. (`llama-cpp/`, `strata/`)
+3. **Speculative decoding with a small drafter.** A tiny draft model (DFlash2, the model's own MTP head, or n-grams) proposes several tokens; the big model verifies them in one pass. Output is unchanged, throughput rises. Tune draft count and confidence — more isn't always faster. (`strata/`)
+4. **Cache the shared prompt across conversations.** Checkpoint the system prompt so a new chat reuses its shared start instead of re-reading it. Match the cache interval to your longest shared prefix. (`strata/`)
+5. **Quantize the KV cache.** int8 / q8_0 / q4_0 KV lets long context fit in limited VRAM. (`strata/`, `llama-cpp/`)
+6. **Tune the VRAM reserve.** Decide how much VRAM to leave for the desktop/browser vs. hand to the model's expert cache. Trade it against stutter. (`strata/`)
+7. **Cache hot experts on the GPU.** Keep frequently-used experts on the GPU, compute the rest on the CPU. Size the cache so other apps still fit. (`llama-cpp/`)
+8. **Make RAM fast.** Because experts stream from RAM, RAM speed and capacity directly set tokens/second on a split setup. (`gpu/ram-overclock.md`)
+9. **Overclock the GPU (power limit + memory) via NVML.** Modest but free gain; works on Wayland where nvidia-settings doesn't. (`gpu/`)
+10. **Turn on Re-Size BAR in the BIOS.** A larger BAR1 window helps and can stop video decode from freezing the PC. (`gpu/`)
+11. **Keep weights out of swap.** Low swappiness stops the kernel pushing RAM-resident experts to slow disk. (`system/`)
+12. **Unload when idle; put the model on fast storage.** Idle unload frees the GPU/RAM between sessions; an NVMe drive cuts the reload from minutes to seconds. (`strata/`, `llama-cpp/`)
+
+## Worked example: the reference machine
+
+RTX 3070 8 GB, 32 GB DDR4-3200 (4x 8 GB), Ryzen 5 3600, SATA SSD. Measured speeds (cold cache unless noted):
 
 | Setup | Writing | Notes |
 |---|---|---|
 | Strata + DFlash2 (current) | ~90 tok/s new code, ~75 prose | ~1237 tok/s prefill, 89 tok/s decode on a 3K-token prompt. 13/15 on a coding test |
 | llama.cpp fallback | ~70 tok/s whole-file edits, ~46 new code | ~40-48 writing / ~500 reading with the built-in MTP head alone |
 
-Cold start after the 10 min idle unload is ~2 min (reads 16 GB of experts from a SATA SSD). An NVMe move is planned: expected ~20-35 s.
+Cold start after the 10 min idle unload is ~2 min (reads 16 GB of experts from SATA); an NVMe move is planned for ~20-35 s. The GPU tune adds ~7%. To adapt any folder's config to your machine, change the model paths, the VRAM reserve, and the cache sizes to fit your hardware — the flags and their effects stay the same.
 
-## Layout
+## Tried and rejected (lessons, not config)
+
+- **Dense Qwen3.8-27B:** ~4 tok/s. A dense model reads every weight per token; on 8 GB that's pure bandwidth wall. This is the counterexample to technique 1.
+- **Qwen3.8-Flash-Next, DeepSeek V4.1 Flash:** too big for 32 GB RAM even split.
+- **Inkling 2 Mini:** ~13 tok/s writing; its 48 layer passes per token read ~2x more expert weights from RAM. More layers ≠ faster when bandwidth-bound.
+- **gpu-unlock kernel module** (FP16/BF16 rate unlock): Secure Boot wouldn't enroll the MOK key, and the expected gain for int4 GGUF is only 0-15%. Not worth it for quantized inference.
+- **DFlash2 Q8 pack and `--spec 6`:** both slower than the Q4 pack at `--spec 4`. Bigger drafter / more draft tokens isn't automatically faster.
+- **Prompt-cache checkpoints every 1024 tokens:** one chat filled all 12 cache slots; 2048 fixed it. Cache granularity has to match your prefix reuse pattern.
+
+## Repo layout
+
+The folders are the reference configs, not a library to copy blindly — read each one's README for what every flag does, then adapt.
 
 - `strata/` — the model server and its run config (the fast path): speculative drafting, prompt-cache checkpoints, VRAM reserve
 - `llama-cpp/` — fallback router config, Ollama override, A/B benchmark script
 - `opencode/` — OpenCode client config and the agent rules for working on a local model
 - `gpu/` — GPU power/memory tune, BIOS Re-Size BAR fix, RAM overclock plan
 - `system/` — swappiness setting
-
-Each folder's README has the install steps and what each flag does.
-
-## What makes it fast
-
-- **MoE split:** experts stay in system RAM, attention + KV cache on the GPU (`cpu-moe`, token embeddings on CPU). Fits a 35B model on 8 GB VRAM.
-- **Speculative drafting:** a DFlash2 drafter (4 tokens, confidence 0.65) beats the model's built-in MTP head in tests. Output is unchanged — the model checks every drafted token.
-- **Prompt-cache checkpoints** every 2K tokens: a new chat reuses the shared start of its prompt (~8.5K of ~10K tokens in OpenCode) instead of re-reading it.
-- **int8 KV cache**, 8K resident; idle unload after 10 min frees the GPU.
-- **GPU tune:** 250 W power limit + memory +1000 MHz, ~7% faster writing.
-- **Re-Size BAR** (BIOS): BAR1 at 8192 MiB, which also stops Brave's video decode from freezing the PC.
-
-## Tried and rejected
-
-- **Dense Qwen3.8-27B:** ~4 tok/s — too little active VRAM bandwidth on 8 GB.
-- **Qwen3.8-Flash-Next, DeepSeek V4.1 Flash:** too big for 32 GB RAM.
-- **Inkling 2 Mini:** ~13 tok/s writing; its 48 layer passes per token read ~2x more expert weights from RAM.
-- **gpu-unlock kernel module** (FP16/BF16 rate unlock): Secure Boot would not enroll the MOK key, and the expected gain for int4 GGUF is only 0-15%. Not kept.
-- **DFlash2 Q8 pack and `--spec 6`:** both slower than the Q4 pack at `--spec 4`.
-- **Prompt-cache checkpoints every 1024 tokens:** one chat filled all 12 cache slots; 2048 fixed it.
 
 No secrets in this repo — configs only. Paths assume `/home/ken`; adjust or symlink on another machine.
