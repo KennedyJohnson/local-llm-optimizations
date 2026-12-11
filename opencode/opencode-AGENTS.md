@@ -44,6 +44,9 @@ README with one-line pitch, live link and demo GIF; add a card to the portfolio 
 - Raspberry Pi: never compile on the Pi by hand; use `phonelink/rebuild-tetherd.sh` (it adds swap and a memory guard). A bare `ninja -j2` crashed the Pi once.
 - Ask before anything destructive or public: deleting files or branches, force-push, making a repo public, sending email/messages.
 
+## Advisor
+- When stuck or needing a second opinion, consult DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`) as a subagent with the model set.
+
 ## The local model server
 - Strata, user service `strata` on 127.0.0.1:8081 (OpenAI API, model name `qwen4`). Run config: `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json` (copy in `home-automation/pc/llm/strata-qwen4.json`), OpenCode config `~/.config/opencode/opencode.json`. Details: `home-automation/docs/pc-linux-setup.md`.
 - Status/logs: `systemctl --user status strata`, `journalctl --user -u strata -n 50`, per-request speed in `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log`.
