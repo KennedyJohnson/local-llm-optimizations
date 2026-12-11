@@ -1,0 +1,13 @@
+# Applies gpu/gpu-tune.py at boot. Install (Konsole, not inside the Claude app):
+#   sudo cp gpu/gpu-tune.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now gpu-tune
+# Remove: sudo systemctl disable --now gpu-tune && sudo ~/Documents/Github/local-llm-optimizations/gpu/gpu-tune.py reset
+[Unit]
+Description=RTX 3070 mild tune (power limit + memory offset)
+After=systemd-modules-load.service nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/ken/Documents/Github/local-llm-optimizations/gpu/gpu-tune.py
+
+[Install]
+WantedBy=multi-user.target

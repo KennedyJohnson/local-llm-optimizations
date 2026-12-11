@@ -1,0 +1,38 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "provider": {
+    "llamacpp": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Strata (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:8081/v1"
+      },
+      "models": {
+        "qwen4": {
+          "name": "Qwen4 35B-A3B Uncensored (Strata, local)",
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 131072,
+            "input": 126976,
+            "output": 32768
+          },
+          "attachment": true,
+          "reasoning": true,
+          "tool_call": true,
+          "temperature": true
+        }
+      }
+    }
+  },
+  "model": "llamacpp/qwen4",
+  "small_model": "llamacpp/qwen4"
+}
