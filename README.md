@@ -43,7 +43,7 @@ Cold start after the 10 min idle unload is ~2 min (reads 16 GB of experts from S
 
 ## Tried and rejected (lessons, not config)
 
-- **Dense Qwen3.8-27B:** ~4 tok/s. A dense model reads every weight per token; on 8 GB that's pure bandwidth wall. This is the counterexample to technique 1.
+- **Dense Qwen3.8-27B:** ~1.3-2.2 tok/s writing at `ngl = 18`; ~3.5-4.9 after tuning (MTP drafting + auto layer split) — still 5-8x slower than an MoE of similar size on the same hardware. A dense model reads every weight per token; on 8 GB that's a pure bandwidth wall. The full story and its tuned settings: `llama-cpp/README.md`. This is the counterexample to technique 1.
 - **Qwen3.8-Flash-Next, DeepSeek V4.1 Flash:** too big for 32 GB RAM even split.
 - **Inkling 2 Mini:** ~13 tok/s writing; its 48 layer passes per token read ~2x more expert weights from RAM. More layers ≠ faster when bandwidth-bound.
 - **gpu-unlock kernel module** (FP16/BF16 rate unlock): Secure Boot wouldn't enroll the MOK key, and the expected gain for int4 GGUF is only 0-15%. Not worth it for quantized inference.
