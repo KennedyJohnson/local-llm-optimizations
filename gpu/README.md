@@ -1,30 +1,29 @@
-# GPU, BIOS and RAM tweaks
+# gpu/ — hardware-level tweaks
 
-Hardware-level changes that add tokens/second (or stop the PC freezing under load).
+Three hardware changes that add tokens/second (or stop the PC freezing under load). All are modest individually; together they're free speed.
 
-## GPU tune (`gpu-tune.py`, `gpu-tune.service`)
+## GPU power limit + memory overclock (NVML)
 
-Sets the RTX 3070 to a 250 W power limit (stock 240, card max 250) and memory +1000 MHz through NVIDIA's NVML library. Works on Wayland (nvidia-settings overclocking only works on X11). ~7% faster local model writing, GPU 51-54 °C.
+Raising the power limit and memory clock is usually the cheapest speed gain on an aging card. `gpu-tune.py` sets both through NVIDIA's NVML library, which works on Wayland (nvidia-settings overclocking only works on X11). Needs root; a reboot undoes everything unless the service reapplies it.
 
 ```bash
 sudo python3 gpu-tune.py          # apply
 sudo python3 gpu-tune.py reset    # back to stock
 python3 gpu-tune.py show          # current values, no root
-```
-
-Reapplies at boot:
-
-```bash
 sudo cp gpu-tune.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now gpu-tune
+sudo systemctl daemon-reload && sudo systemctl enable --now gpu-tune   # reapply at boot
 ```
 
-If games or video glitch, lower `MEM_OFFSET_MHZ` in the script first. NVML units are 2x MSI Afterburner's (+1000 here is +500 there).
+Notes: NVML memory units are 2x MSI Afterburner's (+1000 here is +500 there). If games or video glitch, lower the memory offset first. Core offset barely helps local AI; left stock.
 
-## BIOS: Re-Size BAR (`bios-resizable-bar.md`)
+## Re-Size BAR (BIOS)
 
-BIOS 7C02v3M5 with Above 4G Decoding and Re-Size BAR Support on lifts the GPU's BAR1 window from 256 MB to 8192 MiB. A 256 MB BAR1 fills up under Brave's video decode and freezes the PC. Check: `nvidia-smi -q -d MEMORY` should show BAR1 Total = 8192 MiB.
+Above 4G Decoding + Re-Size BAR Support lifts the GPU's BAR1 window from 256 MB to 8 GB. A small BAR1 fills up under video decode and can freeze the PC; a large one also helps inference servers map the model. Check: `nvidia-smi -q -d MEMORY` should show BAR1 Total = 8192 MiB. If it shows 256 with the setting on, the GPU vBIOS may lack Re-Size BAR support. `bios-resizable-bar.md` has the full flashing steps for the reference board.
 
-## RAM overclock (`ram-overclock.md`)
+## RAM speed
 
-Plan to push mixed 4x 8 GB DDR4 from 3200 to 3600 MT/s. Not tried yet. Expected gain: local AI ~8-12%.
+Because MoE experts stream from system RAM, RAM speed directly sets tokens/second on a split setup. `ram-overclock.md` is the plan to push mixed DDR4 kits from 3200 to 3600 MT/s (~8-12% expected for local AI). Not tried yet.
+
+## Reference machine
+
+RTX 3070 8 GB: 250 W power limit (stock 240, card max 250) + memory +1000 MHz — ~7% faster local model writing, GPU 51-54 °C. MSI B450 TOMAHAWK MAX, BIOS 7C02v3M5, BAR1 8192 MiB. 32 GB DDR4-3200 (4x 8 GB, two mixed kits).

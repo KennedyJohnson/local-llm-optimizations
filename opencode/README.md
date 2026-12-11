@@ -1,13 +1,22 @@
-# OpenCode config
+# opencode/ — client config and agent rules
 
-The client config that points OpenCode at the local Strata server.
+The client config points a coding agent (OpenCode, which also powers T3 Code) at your local model server instead of a cloud API. Two files matter: the provider config and the agent rules.
 
-- `opencode.json` → `~/.config/opencode/opencode.json`. Provider `llamacpp` (the name is historical; it points at Strata on `http://127.0.0.1:8081/v1`), model `llamacpp/qwen4` with 128K context and `limit.input` 126976 so OpenCode compacts before the server's limit, text + image input, `"share": "disabled"`.
-- `opencode-AGENTS.md` → `~/.config/opencode/AGENTS.md`: the agent rules for this setup — everything stays on the machine, and never restart or stop `strata` from inside a session (a restart kills the session; config changes need a restart, so ask the user to do it).
+## What to configure (any client)
+
+- **Provider entry.** An OpenAI-compatible `baseURL` pointing at your local server, and a model entry with its real context limits.
+- **Input limit below the server's limit.** Set the client's `limit.input` a few thousand tokens under the server's context so the client compacts conversations before the server rejects them.
+- **Modalities.** Declare text + image input if your server has a vision model loaded; reasoning and tool-call flags if the model supports them.
+- **Sharing off.** `"share": "disabled"` keeps conversations local — the point of running local.
+- **Agent rules (AGENTS.md).** Tell the agent how to work with a local server: everything stays on the machine (private files are fine to read, secrets never leave), and never restart the server from inside a session — a restart kills the running session, so config changes need the user to restart.
+
+## Reference machine
+
+Provider `llamacpp` (the name is historical; it points at Strata on `http://127.0.0.1:8081/v1`), model `llamacpp/qwen4`: 128K context, `limit.input` 126976, output 32768, text + image, reasoning and tool calls on.
 
 ```bash
 cp opencode.json ~/.config/opencode/
 cp opencode-AGENTS.md ~/.config/opencode/AGENTS.md
 ```
 
-Copying a new config while a run starts can stall that run.
+`opencode-AGENTS.md` is the live agent rules file, synced with `~/.config/opencode/AGENTS.md`. One caveat: copying a new config while a run starts can stall that run.
