@@ -8,7 +8,7 @@ The client config points a coding agent (OpenCode, which also powers T3 Code) at
 - **Input limit below the server's limit.** Set the client's `limit.input` a few thousand tokens under the server's context so the client compacts conversations before the server rejects them.
 - **Modalities.** Declare text + image input if your server has a vision model loaded; reasoning and tool-call flags if the model supports them.
 - **Sharing off.** `"share": "disabled"` keeps conversations local — the point of running local.
-- **Agent rules (AGENTS.md).** Tell the agent how to work with a local server: everything stays on the machine (private files are fine to read, secrets never leave), and never restart the server from inside a session — a restart kills the running session, so config changes need the user to restart.
+- **Agent rules (AGENTS.md).** Tell the agent how to work with a local server: everything stays on the machine (private files are fine to read, secrets never leave), and never restart the server from inside a session — a restart kills the running session, so config changes need the user to restart. Include an "advisor" rule too: when stuck or needing a second opinion, consult a free cloud model as a subagent (this setup uses `opencode/deepseek-v4.1-flash-free`).
 
 ## Reference machine
 

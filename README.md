@@ -30,6 +30,21 @@ Ordered by how much they usually help. Each points to the folder with the concre
 11. **Keep weights out of swap.** Low swappiness stops the kernel pushing RAM-resident experts to slow disk. (`system/`)
 12. **Unload when idle; put the model on fast storage.** Idle unload frees the GPU/RAM between sessions; an NVMe drive cuts the reload from minutes to seconds. (`strata/`, `llama-cpp/`)
 
+## Tune it with a bigger model — and keep searching
+
+Two habits mattered more than any single flag:
+
+**Use a separate, stronger LLM to do the tuning.** The local model was the subject of the work, not the tool. The process: give a cloud model your config files, hardware specs and speed/error logs; have it propose changes; A/B-test each change before keeping it. On this machine that was free DeepSeek V4.1 Flash in OpenCode (set up as an "advisor" subagent — see `opencode/`) and Claude Opus. They wrote the configs, read the logs and caught the mistakes; the local model's own benchmark numbers decided what stayed.
+
+**Keep searching for new techniques.** New methods appear faster than any one config absorbs them:
+
+- Twitter/X for inference-engine releases and quantization news.
+- Hugging Face for new model files: quantizations, speculative-decoding drafters (the DFlash2 pack here came from there), abliterated variants.
+- New inference engines — switching from llama.cpp to Strata was worth more than all the flag tuning combined (~46 → ~90 tok/s writing).
+- New MoE methods — better drafters, expert caching, attention variants.
+
+Re-benchmark whatever you find, and record the failures in "Tried and rejected" so the next person doesn't repeat them.
+
 ## Worked example: the reference machine
 
 RTX 3070 8 GB, 32 GB DDR4-3200 (4x 8 GB), Ryzen 5 3600, SATA SSD. Measured speeds (cold cache unless noted):
