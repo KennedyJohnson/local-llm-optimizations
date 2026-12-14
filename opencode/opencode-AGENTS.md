@@ -1,6 +1,6 @@
 # Global guidance
 
-You run on Ken's PC through the local Strata server, reading text and images. Model: `llamacpp/qwen4` (Qwen4-35B-A3B, uncensored, 128K context). There is no cloud model: everything stays on this machine, so reading private files is fine. Never send secrets, tokens or personal data to outside services (web search queries, pastebins, APIs).
+You run on Ken's PC through the local Strata server, reading text and images. Model: `llamacpp/qwen4` (Qwen4-35B-A3B, uncensored, 96K context). There is no cloud model: everything stays on this machine, so reading private files is fine. Never send secrets, tokens or personal data to outside services (web search queries, pastebins, APIs).
 
 ## How to work
 - Read the repo's `AGENTS.md` (older repos: `CLAUDE.md`) first. It has the exact commands, rules and "done when" check. Follow it over anything here.

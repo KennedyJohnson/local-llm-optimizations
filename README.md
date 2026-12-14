@@ -1,6 +1,6 @@
 # local-llm-optimizations
 
-How to get more tokens/second out of a local LLM on modest hardware, with a complete working example. The techniques below apply to any single-GPU desktop; the folders hold the exact configs from the reference machine (Qwen4-35B-A3B on an RTX 3070 8 GB + 32 GB DDR4, ~90 tok/s writing, 128K context, images). Everything runs on the machine — no cloud.
+How to get more tokens/second out of a local LLM on modest hardware, with a complete working example. The techniques below apply to any single-GPU desktop; the folders hold the exact configs from the reference machine (Qwen4-35B-A3B on an RTX 3070 8 GB + 32 GB DDR4, ~90 tok/s writing, 96K context, images). Everything runs on the machine — no cloud.
 
 ## First, find your bottleneck
 
@@ -21,7 +21,7 @@ Ordered by how much they usually help. Each points to the folder with the concre
 2. **Split the model: attention on the GPU, experts in RAM.** Keep the bandwidth-critical parts (attention, KV cache, embeddings) on the GPU and stream expert weights from system RAM (`cpu-moe`). This runs a model much larger than your VRAM. (`llama-cpp/`, `strata/`)
 3. **Speculative decoding with a small drafter.** A tiny draft model (DFlash2, the model's own MTP head, or n-grams) proposes several tokens; the big model verifies them in one pass. Output is unchanged, throughput rises. Tune draft count and confidence — more isn't always faster. (`strata/`)
 4. **Cache the shared prompt across conversations.** Checkpoint the system prompt so a new chat reuses its shared start instead of re-reading it. Match the cache interval to your longest shared prefix. (`strata/`)
-5. **Quantize the KV cache.** int8 / q8_0 / q4_0 KV lets long context fit in limited VRAM. (`strata/`, `llama-cpp/`)
+5. **Quantize the KV cache.** int8 / q8_0 / q4_0 KV lets long context fit in limited VRAM. On a streamed setup (`strata/`) the KV lives in pinned RAM and only the resident window is in VRAM, so the same setting buys memory instead of speed.
 6. **Tune the VRAM reserve.** Decide how much VRAM to leave for the desktop/browser vs. hand to the model's expert cache. Trade it against stutter. (`strata/`)
 7. **Cache hot experts on the GPU.** Keep frequently-used experts on the GPU, compute the rest on the CPU. Size the cache so other apps still fit. (`llama-cpp/`)
 8. **Make RAM fast.** Because experts stream from RAM, RAM speed and capacity directly set tokens/second on a split setup. (`gpu/ram-overclock.md`)
@@ -51,10 +51,12 @@ RTX 3070 8 GB, 32 GB DDR4-3200 (4x 8 GB), Ryzen 5 3600, SATA SSD. Measured speed
 
 | Setup | Writing | Notes |
 |---|---|---|
-| Strata + DFlash2 (current) | ~90 tok/s new code, ~75 prose | ~1237 tok/s prefill, 89 tok/s decode on a 3K-token prompt. 13/15 on a coding test |
+| Strata + DFlash2 (current) | ~90 tok/s new code, ~75 prose | ~1237 tok/s prefill on a 3K prompt (890-1270 over 181 measured requests), 89 tok/s decode on that prompt, 77 tok/s median over 660 answers of 500+ tokens. 13/15 on a coding test |
 | llama.cpp fallback | ~70 tok/s whole-file edits, ~46 new code | ~40-48 writing / ~500 reading with the built-in MTP head alone |
 
-Cold start after the 10 min idle unload is ~2 min (reads 16 GB of experts from SATA); an NVMe move is planned for ~20-35 s. The GPU tune adds ~7%. To adapt any folder's config to your machine, change the model paths, the VRAM reserve, and the cache sizes to fit your hardware — the flags and their effects stay the same.
+Cold start after the 10 min idle unload is ~2 min: ~35 s of that is 16.25 GiB of experts at 0.47 GiB/s from SATA, and up to 40 s is a GEMM warm-up (`STRATA_PREFILL_WARM`). An NVMe move cuts the expert read to a few seconds. The GPU tune adds ~7%. To adapt any folder's config to your machine, change the model paths, the VRAM reserve, and the cache sizes to fit your hardware — the flags and their effects stay the same.
+
+Where the remaining time actually goes on this machine (50% expert-cache hit, 72 µs per CPU-computed expert), and the ranked A/B tests that follow from it: `EXPERIMENT-QUEUE.md`.
 
 ## Tried and rejected (lessons, not config)
 
@@ -69,10 +71,11 @@ Cold start after the 10 min idle unload is ~2 min (reads 16 GB of experts from S
 
 The folders are the reference configs, not a library to copy blindly — read each one's README for what every flag does, then adapt.
 
-- `strata/` — the model server and its run config (the fast path): speculative drafting, prompt-cache checkpoints, VRAM reserve
+- `strata/` — the model server and its run config (the fast path): speculative drafting, prompt-cache checkpoints, VRAM reserve, plus `ab-request.py` for no-restart A/B of the per-request knobs
 - `llama-cpp/` — fallback router config, Ollama override, A/B benchmark script
 - `opencode/` — OpenCode client config and the agent rules for working on a local model
 - `gpu/` — GPU power/memory tune, BIOS Re-Size BAR fix, RAM overclock plan
 - `system/` — swappiness setting
+- `EXPERIMENT-QUEUE.md` — ranked A/B tests, what the engine log already proves, and why they need a stopped server
 
 No secrets in this repo — configs only. Paths assume `/home/ken`; adjust or symlink on another machine.
