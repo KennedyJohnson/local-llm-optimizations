@@ -79,3 +79,17 @@ The folders are the reference configs, not a library to copy blindly — read ea
 - `EXPERIMENT-QUEUE.md` — ranked A/B tests, what the engine log already proves, and why they need a stopped server
 
 No secrets in this repo — configs only. Paths assume `/home/ken`; adjust or symlink on another machine.
+
+## Sources and credits
+
+The techniques and the numbers here come from these projects:
+
+- **[llama.cpp](https://github.com/ggml-org/llama.cpp)** — the inference engine behind `llama-cpp/`; the expert-cache, KV-quantization, MTP and `cache-reuse` flags are its own.
+- **[Strata](https://github.com/Niko1221/Strata)** — the model server in `strata/` (launcher, CLI, config format, log lines).
+- **[DFlash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)** — the speculative-decoding drafter pack.
+- **[Unsloth](https://github.com/unslothai/unsloth)** — the UD-IQ4_XS quantization and its MTP head.
+- **[Qwen](https://huggingface.co/Qwen)** — the model family.
+- **[NVML API reference](https://docs.nvidia.com/deploy/nvml-api/index.html)** and **[CUDA toolkit docs](https://docs.nvidia.com/cuda/)** — the power and memory limits `gpu/gpu-tune.py` sets.
+- Speculative decoding: **[Leviathan, Kalman & Matias, 2023](https://arxiv.org/abs/2211.17192)** and **[Chen et al., 2023](https://arxiv.org/abs/2302.01318)**.
+
+Similar tools: **[Ollama](https://ollama.com/)** and **[vLLM](https://github.com/vllm-project/vllm)**.
