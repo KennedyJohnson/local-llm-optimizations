@@ -1,0 +1,25 @@
+name: configs
+
+# Validate the committed Strata, OpenCode and llama.cpp configs on every push
+# and pull request, and weekly so a silent upstream format change is noticed.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Check configs and README claims
+        run: python3 scripts/check_configs.py
