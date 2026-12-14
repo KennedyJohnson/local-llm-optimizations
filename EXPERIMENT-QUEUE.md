@@ -29,6 +29,7 @@ From `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log` (1450 re
 | GEMM library warm | **39.3 s, 40.0 s, 2.5 s** on the last three starts | Up to 40 s of the cold start is a warm-up, and it varied 16x between starts on unchanged hardware. |
 | Prompt chunk | `prompt chunk 4096 -> 2048 tokens so its buffers fit in every expert cache` | The configured `--prefill 4096` is being halved at every start. |
 | VRAM sanity warning | `464 MiB of the card's memory are free at the start of this request` | The engine's own line asks for `--vram-reserve-mib 1280` when this nears 512 MiB; below that the driver pages VRAM to system RAM and decode collapses. |
+| PLE table storage (2026-12-14) | HDD `~270 rows/s, about 1 MB/s` → **~8 tok/s decode**; SSD copy → **~65-72 tok/s overall, 90-98 generated** | Shard 2 (`--ple-gguf`) is read at random while serving, not just at load. Keep it on the SSD and linked from `models/UD-IQ4_XS/`. |
 
 Read them yourself:
 
@@ -119,11 +120,11 @@ Record the chunk size in that log line: if it still says 2048, the change bought
 
 **2.5 `--kv-grow`.** *(proposal, upstream tried it last and measured no gain)* Allocates KV VRAM only for the cells requests reach and gives the rest to the expert cache — the shape of the problem here, where 464 MiB free is the warning. One run, only if 2.3 is flat.
 
-**2.6 Cold start: `STRATA_PREFILL_WARM=0`.** *(proposal)* The log names the switch (`STRATA_PREFILL_WARM=0 skips`) and reports the warm at 39.3 s, 40.0 s and 2.5 s across starts. Add `Environment=STRATA_PREFILL_WARM=0` to `~/.config/systemd/user/strata.service`, `systemctl --user daemon-reload`, restart, and time `engine started` to `session is up` twice. The warm exists to make long prompts fast, so re-run 0.2 afterwards: if prefill drops, the warm was worth its time.
+**2.6 Cold start: `STRATA_PREFILL_WARM=0`.** *(measured, done)* Set as `"env": {"STRATA_PREFILL_WARM": "0"}` in the run config (Strata passes config `env` to the engine). The log reported the warm at 39.3 s, 40.0 s and 45.1 s across starts; skipping it cut the start to ~60 s and the first request still ran ~69 tok/s overall (98 tok/s generated). Long-prompt prefill after the skip has not been re-measured separately; run 0.2 if long prompts feel slower.
 
 ## Tier 3 — hardware
 
-**3.1 NVMe.** The arena read is 16.25 GiB at 0.47 GiB/s ≈ 35 s of every cold start. At an NVMe's 3-5 GB/s the same read is 3-6 s (arithmetic from the logged rate, not a measurement). The rest of the start is ~6 s of weights plus the GEMM warm, so an NVMe removes the largest single stage. No config change; the only item here that is a guaranteed win.
+**3.1 NVMe.** The arena read is 16.25 GiB at 0.47 GiB/s ≈ 35 s of every cold start. At an NVMe's 3-5 GB/s the same read is 3-6 s (arithmetic from the logged rate, not a measurement). With the GEMM warm-up skipped via `env`, the arena read dominates the ~60 s start. No config change; the only item here that is a guaranteed win.
 
 **3.2 Nothing else on this box.** RAM is already 4x8 GB DDR4-3200 and the expert path is bandwidth-bound; the GPU tune (250 W, +1000 MHz VRAM offset) is applied; BAR1 reports the full 8192 MiB, so Re-Size BAR is on; swappiness is 10. The next bandwidth win is a different platform, not a flag.
 

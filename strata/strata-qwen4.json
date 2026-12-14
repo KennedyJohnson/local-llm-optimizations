@@ -95,5 +95,8 @@
   "pack": "/home/ken/.local/opt/strata/models/qwen4-35b-a3b/dflash2/qwen4-dflash2-q4.pack",
   "family": "qwen4",
   "tap": "block-input"
+ },
+ "env": {
+  "STRATA_PREFILL_WARM": "0"
  }
 }
