@@ -21,9 +21,9 @@
             ]
           },
           "limit": {
-            "context": 131072,
-            "input": 126976,
-            "output": 32768
+            "context": 98304,
+            "input": 81920,
+            "output": 16384
           },
           "attachment": true,
           "reasoning": true,

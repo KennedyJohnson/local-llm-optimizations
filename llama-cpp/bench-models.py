@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""A/B benchmark: current abliterated Qwen4-35B-A3B vs Swift-Qwen4-35B-A3B.
+"""A/B benchmark: two model files through the same llama.cpp flags and prompts.
 
-Both models run in the same llama.cpp build with the same flags, five prompts,
-answers checked here (math, two code tasks, format, prose length).
+Five prompts, answers checked here (math, two code tasks, format, prose length),
+so speed comparisons are quality-controlled. Edit MODELS to compare your own
+files; an entry whose file is missing is skipped with a message.
 
 Strata must be stopped (it holds ~20 GB RAM and 6 GB VRAM):
 
@@ -30,7 +31,8 @@ URL = f"http://127.0.0.1:{PORT}"
 
 MODELS = {
     "base": HOME / ".local/share/llm/abliterated-ud/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
-    "swift": HOME / ".local/share/llm/swift/Swift-Qwen4-35B-A3B-IQ4_XS-00001-of-00002.gguf",
+    # add a second file to compare against, e.g.
+    # "swift": HOME / ".local/share/llm/swift/Swift-Qwen4-35B-A3B-IQ4_XS-00001-of-00002.gguf",
 }
 
 
@@ -153,8 +155,16 @@ PROMPTS = [
 
 
 def strata_up():
+    """What is holding the RAM/VRAM this run needs: the strata service (active even when the model
+    is idle-unloaded, since the next request reloads it) or a stray engine process."""
+    why = []
+    r = subprocess.run(["systemctl", "--user", "is-active", "strata"], capture_output=True, text=True)
+    if r.stdout.strip() == "active":
+        why.append("strata.service is active")
     r = subprocess.run(["pgrep", "-af", "strata --serve"], capture_output=True, text=True)
-    return r.stdout.strip()
+    if r.stdout.strip():
+        why.append(r.stdout.strip())
+    return "\n  ".join(why)
 
 
 def post(path, body):

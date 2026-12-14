@@ -7,13 +7,42 @@ A model server turns GGUF model files into an OpenAI-compatible API so any clien
 - **Speculative decoding.** A small drafter proposes tokens; the main model verifies them in one pass. Output is unchanged, throughput rises. Knobs: which drafter (a separate pack like DFlash2 vs. the model's built-in MTP head vs. n-grams), how many tokens to draft (`--spec`), and the acceptance confidence (`--draft-conf`). Bigger drafter or more draft tokens is not automatically faster — test.
 - **Prompt caching across conversations.** Checkpoints let a new chat reuse the shared start of its prompt (system prompt, tool definitions) instead of re-reading it. Knobs: number of cache slots, checkpoint interval, and whether to spread/keep the tail. The interval must be coarser than your reuse pattern or one chat fills every slot.
 - **VRAM reserve.** How much GPU memory to leave for other apps vs. hand to the model. More reserve headroom for the model = more expert slots on the GPU = faster, but video/desktop can stutter. Find the floor where your browser still plays video.
-- **KV cache size and quantization.** int8 KV plus a small resident window keeps long context (128K) inside limited VRAM.
+- **KV cache size and quantization.** int8 KV plus a resident window: the window stays in VRAM, the rest of the conversation sits in pinned RAM and streams back. That is what keeps a long context inside 8 GB — and it is why lowering the context to 96K freed RAM, not VRAM.
 - **Idle unload.** Unload after N idle minutes so the GPU is free between sessions; the next request pays a reload cost. Size the reload against your storage speed.
 - **Model aliases.** Give the model a short alias so clients don't need the full file name.
 
 ## Reference machine
 
-Strata 0.2.28 Terminal (control 0.1.76, engine strata-q4-lite 0.1.76 CUDA 13) serving Qwen4-35B-A3B (SC117's abliterated Unsloth UD-IQ4_XS) on `http://127.0.0.1:8081/v1`, model name `qwen4`. ~90 tok/s writing, ~1237 tok/s prefill, 128K context, images on.
+Strata 0.2.28 Terminal (control 0.1.76, engine strata-q4-lite 0.1.76 CUDA 13) serving Qwen4-35B-A3B (SC117's abliterated Unsloth UD-IQ4_XS) on `http://127.0.0.1:8081/v1`, model name `qwen4`. 96K context, images on. ~1237 tok/s prefill at the top of the measured range (890-1270 tok/s at 2.5-4K fresh tokens), ~77-90 tok/s decode, ~50% expert cache hit.
+
+The engine's own numbers and how to reproduce them are in "What the log tells you" below; the ranked A/B tests that follow from them are in `../EXPERIMENT-QUEUE.md`.
+
+### What the log tells you
+
+Every request appends one line with the engine's own accounting — read that instead of timing a stopwatch:
+
+```
+strata serve: prompt 2569 tokens = 0 reused + 2569 read in 2807 ms (915.2 tok/s),
+  2525 generated in 19081 ms (132.3 tok/s), drafts accepted 2251 of 2361, 1 checkpoints
+strata serve: decode expert cache hit rate: 56.8% (3365 hits / 5926 lookups); 1754 more
+  read by the GPU over PCIe or from another GPU (22.8% of all 7680 routed)
+```
+
+- `read in ... (X tok/s)` is prefill, `generated in ... (Y tok/s)` is decode. Decode is the number to compare between runs; prefill is not, when `reused` is non-zero.
+- `drafts accepted N of M` is the drafter's hit rate; this machine sits at 79.9% overall. Upstream measured both `--spec 2` and `--spec 6` as slower than 4, which is the value its setup writes; `--spec 3` is the one window still worth a try.
+- `decode expert cache hit rate` is the real bottleneck: at ~50% the CPU pool computes half of every token's experts (`72 us per missed expert`), and no flag left in the config changes that by much.
+- `expert cache auto: ... -> N slots` must be recorded with every measurement: `auto` sized 767, 761 and 1139 slots on three starts of the same config, depending on how much VRAM other programs held at load.
+- Start-up lines give the cold start: `loaded 16.25 GiB at 0.47 GiB/s` (~35 s from the SATA SSD) and `warmed the BF16 and FP16 GEMM libraries ... in 39306 ms` (`STRATA_PREFILL_WARM=0 skips`).
+- `prompt chunk 4096 -> 2048 tokens so its buffers fit in every expert cache` means the configured `--prefill` is being clamped; the chunk size is what actually runs.
+
+```bash
+L=~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log
+grep -a "decode expert cache hit rate" $L | tail -5
+grep -a "^strata serve: prompt " $L | tail -10
+grep -a "loaded .* GiB at\|GEMM libraries\|prompt chunk\|expert cache auto" $L | tail -8
+```
+
+`ab-request.py` in this folder runs the per-request knobs (`pcie_frac`, `aux_cpus`, and `spec_min_p` when `--draft-conf` is 0) as a paired A/B against a server that is already running; it never starts or stops anything.
 
 ### Build it from scratch
 
@@ -38,13 +67,15 @@ Strata 0.2.28 Terminal (control 0.1.76, engine strata-q4-lite 0.1.76 CUDA 13) se
 
 ### The hand edits in `strata-qwen4.json` and why
 
-- **DFlash2 drafting** (`"drafting": "dflash2"`, the `dflash2` block, `--draft-conf 0.65`, `--spec 4`): beat the built-in MTP head, a Q8 pack and `--spec 6` in tests.
+- **DFlash2 drafting** (`"drafting": "dflash2"`, the `dflash2` block, `--draft-conf 0.65`, `--spec 4`): beat the built-in MTP head, a Q8 pack and `--spec 6` in tests. Acceptance measures 79.9% over 1.07M drafts.
 - **Prompt-cache checkpoints** (`--prompt-cache 16 --prompt-cache-every 2048 --prompt-cache-tail --prompt-cache-spread`): a new chat reuses ~8.5K of ~10K tokens of its prompt. Every 1024 filled all 12 slots with one chat.
-- **`--vram-reserve-mib 1024`:** more GPU expert slots, still ~1 GB free for Brave. Lower it if video stutters while the model writes.
-- **`--kv int8`, `--kv-resident 8192`, `--prefill 4096`.**
-- **`idle_unload_s: 600`:** cold reload is ~2 min from SATA.
+- **`--max-context 98304` and `--vram-reserve-mib 1216`:** everything past the 8192 resident KV cells lives in pinned RAM — 0.97 GiB at 96K against 1.29 GiB at 128K — inside the engine's 31.3 GiB memory guard alongside the 16.25 GiB expert arena. 1216 MiB of reserve because 1024 left 464 MiB free at a request start and the engine warns below 512. Raise the reserve, or lower the context, if free VRAM dips again.
+- **`--kv int8`, `--kv-resident 8192`, `--prefill 4096`.** `--kv-resident 8192` covers the short prompts this machine sends (91.5% of KV block reads hit VRAM); it is not enough for conversations past ~8K tokens, which is why the tuner offers 49152/65536. `--prefill 4096` is clamped to 2048 at every start because the expert cache cannot lend more prompt buffers — see the queue's item 2.1.
+- **`idle_unload_s: 600`:** cold reload is ~2 min from SATA, of which ~35 s is 16.25 GiB of experts at 0.47 GiB/s and up to 40 s is a GEMM warm-up.
 - **`aliases: qwen4`.**
 - **`effort: low`, `thinking: on`, `reasoning_budget_tokens: 0`:** low reasoning effort, no budget cap.
+
+`args_written` in the JSON is Strata's own record of what the launcher first wrote; `args` is what the engine starts with.
 
 ### Rebuild the run config from scratch
 
@@ -58,6 +89,6 @@ cd ~/.local/opt/strata
 strata launch --stop
 ```
 
-Then copy the hand edits above back in from `strata-qwen4.json`.
+Then copy the hand edits above back in from `strata-qwen4.json` (the launcher writes 128K and a 512 MiB reserve; the running config is 96K and 1216).
 
 Logs: `journalctl --user -u strata`. Per-request speeds: `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log`.

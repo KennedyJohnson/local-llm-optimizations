@@ -5,7 +5,8 @@ llama.cpp is the baseline every local-LLM setup should be able to run: it serves
 ## The knobs that matter (llama.cpp router)
 
 - **GPU/CPU split.** `cpu-moe = true` keeps MoE experts in system RAM; `override-tensor` puts token embeddings on the CPU too. Attention and the KV cache stay on the GPU. This is what runs a model larger than your VRAM.
-- **Expert cache.** `moe-cache-mib` caches hot experts on the GPU; `moe-cache-cpu-share` computes most cache misses on the CPU (copying misses to the GPU can be slower than computing them). Size the cache so other apps still fit — the reference setup uses 600 MiB, not 900, so a browser fits alongside.
+- **Expert cache.** `moe-cache-mib` caches hot experts on the GPU; `moe-cache-cpu-share` computes most cache misses on the CPU (copying misses to the GPU can be slower than computing them). Size the cache so other apps still fit — the reference setup uses 600 MiB, not 900, so a browser fits alongside. Check the load log: at 600 MiB this GGUF says `MoE cache budget is too small for 1 layers, they are not cached`, so no layer fits and the reservation caches nothing.
+- **Prompt reuse across edits.** `cache-reuse` is off by default in llama.cpp (`0`); a non-zero value (e.g. 256) lets it shift and reuse the KV for the unchanged part of a re-sent file. Whole-file edits are the fallback's best case, so this is the setting to measure for coding use.
 - **KV cache quantization.** Split K and V quantization (`ctk q8_0`, `ctv q4_0`) is often what makes very long context fit alongside a draft head.
 - **Speculative decoding.** `spec-type = draft-mtp,ngram-mod` combines the model's built-in MTP head with n-gram drafting; `spec-draft-n-max` sets how many tokens are drafted (3 here), `spec-draft-n-ubatch` the draft batch size.
 - **Batch sizes.** `b` (batch) and `ub` (ubatch) trade VRAM for throughput; a smaller draft ubatch frees VRAM for the expert cache.
