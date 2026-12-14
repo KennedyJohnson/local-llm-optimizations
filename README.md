@@ -80,6 +80,15 @@ The folders are the reference configs, not a library to copy blindly — read ea
 
 No secrets in this repo — configs only. Paths assume `/home/ken`; adjust or symlink on another machine.
 
+## When upstream changes
+
+New Strata, llama.cpp or OpenCode releases rename flags and move defaults. Work in this order:
+
+1. **Check the flags before trusting a config.** Read `strata serve --help` and `llama-server --help`; a removed or renamed flag in a committed config fails `python3 scripts/check_configs.py`, which also checks required paths, the context against OpenCode's limit, reserve/cache ranges and duplicate keys. CI runs it on every push and weekly.
+2. **Regenerate the log-derived numbers.** The prefill/decode medians, expert-cache hit rate, draft acceptance and cold start in this README and `strata/README.md` come from the engine log; the greps under "What the log tells you" reproduce them. Update `EXPERIMENT-QUEUE.md` and the READMEs together — the checker fails if the "96K context" and "1216 MiB" claims stop matching `strata/strata-qwen4.json`.
+3. **Re-run the experiment queue.** Start at the top ranked item, keep a change only if it is ≥3% faster on decode in two paired rounds, and record the cache slot count with every run.
+4. **Roll back a config.** Find the last good version with `git log -p -- strata/strata-qwen4.json`, save it with `git show <sha>:strata/strata-qwen4.json > /tmp/strata-good.json`, copy that over `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json`, then restart the service and check `/v1/models` plus one chat. Do this from a normal terminal, never from an agent session that runs on the model. `llama-cpp/llama-models.ini` rolls back the same way for `llama-server`.
+
 ## Sources and credits
 
 The techniques and the numbers here come from these projects:
