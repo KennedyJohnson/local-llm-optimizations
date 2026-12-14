@@ -9,6 +9,7 @@ A model server turns GGUF model files into an OpenAI-compatible API so any clien
 - **VRAM reserve.** How much GPU memory to leave for other apps vs. hand to the model. More reserve headroom for the model = more expert slots on the GPU = faster, but video/desktop can stutter. Find the floor where your browser still plays video.
 - **KV cache size and quantization.** int8 KV plus a resident window: the window stays in VRAM, the rest of the conversation sits in pinned RAM and streams back. That is what keeps a long context inside 8 GB — and it is why lowering the context to 96K freed RAM, not VRAM.
 - **Idle unload.** Unload after N idle minutes so the GPU is free between sessions; the next request pays a reload cost. Size the reload against your storage speed.
+- **Storage for runtime-read files.** The 11.5 GB n-gram (PLE) table (`--ple-gguf`) is read directly at random on every prompt and token, not just at load. On the HDD Strata measured ~270 rows/s (about 1 MB/s) and decode fell to ~8 tok/s; with an SSD copy decode ran ~65-72 tok/s overall (~90-98 tok/s generated) on the same config, with a 432-slot expert cache and ~1.2 GB VRAM free.
 - **Model aliases.** Give the model a short alias so clients don't need the full file name.
 
 ## Reference machine
@@ -49,8 +50,9 @@ grep -a "loaded .* GiB at\|GEMM libraries\|prompt chunk\|expert cache auto" $L |
 1. Strata from the [GitHub releases](https://github.com/Niko1221/Strata) into `~/.local/opt/strata/` (check `SHA256SUMS.txt`). The engine copy goes in `~/.local/share/strata/components/`.
 2. Model files:
    - [SC117's abliterated Unsloth UD-IQ4_XS](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF) into `~/.local/share/llm/abliterated-ud/` (20.5 GB shard 1 + 11.5 GB n-gram table shard 2). Uncensored: only refusal-related tensors differ from Unsloth's file. Shard 1 has Unsloth's updated MTP head (2026-12-07) grafted in; a fresh SC117 download has the old head.
+   - Keep the **11.5 GB shard 2** on the SSD: it is the PLE table Strata reads at random while serving. The reference machine keeps a copy at `~/.local/share/llm/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00002-of-00002.gguf` (sha256 `419b93856e79a6f2...`) and links `~/.local/opt/strata/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf` to it; the same file on the HDD dropped decode from ~70 to ~8 tok/s.
    - `mmproj-Qwen4-35B-A3B-Q8_0.gguf` (0.61 GB, IsValorum's Qwen4 GGUF repo) into `~/.local/share/llm/` — needed for images.
-3. Strata reads the model through links in `~/.local/opt/strata/models/UD-IQ4_XS/` named like Unsloth's files (it doesn't recognise the SC117 names), plus the mmproj. On first launch it writes a 19 GB prepared copy of shard 1 to `models/qwen4-35b-a3b/prepared/`.
+3. Strata reads the model through links in `~/.local/opt/strata/models/UD-IQ4_XS/` named like Unsloth's files (it doesn't recognise the SC117 names), plus the mmproj. On first launch it writes a 19 GB prepared copy of shard 1 to `models/qwen4-35b-a3b/prepared/`; keep that on the SSD too.
 4. Build the DFlash2 drafter pack (223 MB). Download `model.safetensors` and `config.json` from [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) into `~/.local/opt/strata/models/qwen4-35b-a3b/dflash2/`, then:
    ```bash
    cd ~/.local/opt/strata/control
@@ -71,7 +73,8 @@ grep -a "loaded .* GiB at\|GEMM libraries\|prompt chunk\|expert cache auto" $L |
 - **Prompt-cache checkpoints** (`--prompt-cache 16 --prompt-cache-every 2048 --prompt-cache-tail --prompt-cache-spread`): a new chat reuses ~8.5K of ~10K tokens of its prompt. Every 1024 filled all 12 slots with one chat.
 - **`--max-context 98304` and `--vram-reserve-mib 1216`:** everything past the 8192 resident KV cells lives in pinned RAM — 0.97 GiB at 96K against 1.29 GiB at 128K — inside the engine's 31.3 GiB memory guard alongside the 16.25 GiB expert arena. 1216 MiB of reserve because 1024 left 464 MiB free at a request start and the engine warns below 512. Raise the reserve, or lower the context, if free VRAM dips again.
 - **`--kv int8`, `--kv-resident 8192`, `--prefill 4096`.** `--kv-resident 8192` covers the short prompts this machine sends (91.5% of KV block reads hit VRAM); it is not enough for conversations past ~8K tokens, which is why the tuner offers 49152/65536. `--prefill 4096` is clamped to 2048 at every start because the expert cache cannot lend more prompt buffers — see the queue's item 2.1.
-- **`idle_unload_s: 600`:** cold reload is ~2 min from SATA, of which ~35 s is 16.25 GiB of experts at 0.47 GiB/s and up to 40 s is a GEMM warm-up.
+- **`env: {"STRATA_PREFILL_WARM": "0"}`:** skips the CUDA GEMM warm-up at start (measured 24-45 s across starts). The first request still ran ~69 tok/s overall (98 tok/s generated).
+- **`idle_unload_s: 600`:** cold reload is ~1 min from SATA: ~35 s is 16.25 GiB of experts at 0.47 GiB/s, the rest weights and engine init (the GEMM warm-up is skipped).
 - **`aliases: qwen4`.**
 - **`effort: low`, `thinking: on`, `reasoning_budget_tokens: 0`:** low reasoning effort, no budget cap.
 

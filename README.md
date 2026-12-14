@@ -28,7 +28,7 @@ Ordered by how much they usually help. Each points to the folder with the concre
 9. **Overclock the GPU (power limit + memory) via NVML.** Modest but free gain; works on Wayland where nvidia-settings doesn't. (`gpu/`)
 10. **Turn on Re-Size BAR in the BIOS.** A larger BAR1 window helps and can stop video decode from freezing the PC. (`gpu/`)
 11. **Keep weights out of swap.** Low swappiness stops the kernel pushing RAM-resident experts to slow disk. (`system/`)
-12. **Unload when idle; put the model on fast storage.** Idle unload frees the GPU/RAM between sessions; an NVMe drive cuts the reload from minutes to seconds. (`strata/`, `llama-cpp/`)
+12. **Unload when idle; put every runtime-read model file on fast storage.** Idle unload frees the GPU/RAM between sessions. Keep every file the server reads per prompt or token on an SSD, not just the weights: on the reference machine the 11.5 GB n-gram (PLE) table sat on a spinning disk and Strata's direct random reads pulled decode down to ~8 tok/s; with the table on the SSD the same setup ran ~70 tok/s overall (~90-98 tok/s generated) with Brave and T3 Code open. Storage speed also sets the reload cost after idle unload. (`strata/`, `llama-cpp/`)
 
 ## Tune it with a bigger model — and keep searching
 
@@ -54,7 +54,7 @@ RTX 3070 8 GB, 32 GB DDR4-3200 (4x 8 GB), Ryzen 5 3600, SATA SSD. Measured speed
 | Strata + DFlash2 (current) | ~90 tok/s new code, ~75 prose | ~1237 tok/s prefill on a 3K prompt (890-1270 over 181 measured requests), 89 tok/s decode on that prompt, 77 tok/s median over 660 answers of 500+ tokens. 13/15 on a coding test |
 | llama.cpp fallback | ~70 tok/s whole-file edits, ~46 new code | ~40-48 writing / ~500 reading with the built-in MTP head alone |
 
-Cold start after the 10 min idle unload is ~2 min: ~35 s of that is 16.25 GiB of experts at 0.47 GiB/s from SATA, and up to 40 s is a GEMM warm-up (`STRATA_PREFILL_WARM`). An NVMe move cuts the expert read to a few seconds. The GPU tune adds ~7%. To adapt any folder's config to your machine, change the model paths, the VRAM reserve, and the cache sizes to fit your hardware — the flags and their effects stay the same.
+Cold start after the 10 min idle unload is ~1 min: ~35 s of that is 16.25 GiB of experts at 0.47 GiB/s from SATA. The config sets `STRATA_PREFILL_WARM=0` in `env`, skipping the 24-45 s CUDA GEMM warm-up seen in the log; the first request still ran ~69 tok/s overall (98 tok/s generated). An NVMe move cuts the expert read to a few seconds. The GPU tune adds ~7%. To adapt any folder's config to your machine, change the model paths, the VRAM reserve, and the cache sizes to fit your hardware — the flags and their effects stay the same.
 
 Where the remaining time actually goes on this machine (50% expert-cache hit, 72 µs per CPU-computed expert), and the ranked A/B tests that follow from it: `EXPERIMENT-QUEUE.md`.
 
