@@ -16,7 +16,7 @@ and fails when:
   - the client asks for more context than the server serves, or the ports
     disagree;
   - the READMEs claim a context or VRAM reserve that the config does not have
-    (the "96K context" / "1216 MiB" numbers).
+    (the "96K context" / "1500 MiB" numbers).
 
 Stdlib only, no model files needed. Run from anywhere:
 
@@ -211,7 +211,7 @@ def check_strata(c: Check, path: Path, check_paths: bool) -> dict | None:
         c.warn(f"{where}: --prompt-cache-every {every} is fine-grained; one chat can fill {cache_slots or 'all'} slots")
     conv = int_value(c, where, args.get("--conversation-cache-mib"), "--conversation-cache-mib", 0, 4096)
     if conv is not None and conv > 256:
-        c.warn(f"{where}: --conversation-cache-mib {conv} is large next to a 1216 MiB reserve")
+        c.warn(f"{where}: --conversation-cache-mib {conv} is large next to the VRAM reserve")
 
     kv = args.get("--kv")
     if kv not in KV_TYPES:

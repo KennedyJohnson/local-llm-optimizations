@@ -16,7 +16,7 @@
   "--prefill",
   "4096",
   "--vram-reserve-mib",
-  "1216",
+  "1500",
   "--kv",
   "int8",
   "--vision",

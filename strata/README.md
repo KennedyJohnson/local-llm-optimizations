@@ -18,6 +18,19 @@ Strata 0.2.28 Terminal (control 0.1.76, engine strata-q4-lite 0.1.76 CUDA 13) se
 
 The engine's own numbers and how to reproduce them are in "What the log tells you" below; the ranked A/B tests that follow from them are in `../EXPERIMENT-QUEUE.md`.
 
+## Keep the desktop alive: VRAM guard and other GPU apps
+
+An 8 GB card shared with a desktop has little margin. `vram-guard.py` and `vram-guard.service` poll free VRAM every 5 s and stop Strata below 400 MiB for two polls, which frees the GPU and keeps KWin/Wayland from running out of display memory. It notifies on the desktop with the restart command.
+
+```bash
+cp vram-guard.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now vram-guard
+python3 vram-guard.py --check           # free MiB, thresholds, whether strata is up
+journalctl --user -u vram-guard -n 20
+```
+
+Other apps can load GPU models without using the browser: on the reference PC, T3 Code's local dictation (Parakeet) took ~0.7 GiB of VRAM on its default `"speechAcceleration": "auto"` and stayed loaded for 15 minutes, which dropped free VRAM under the guard's floor and stopped Strata after each dictation. Set `"speechAcceleration": "cpu"` (and a short `"speechModelUnloadTimeout"`, e.g. `"min_2"`) in the app's settings, or keep enough reserve headroom for it. A running game still does not fit next to the model; close it and start Strata again after the guard stops it.
+
 ### What the log tells you
 
 Every request appends one line with the engine's own accounting — read that instead of timing a stopwatch:
@@ -71,7 +84,7 @@ grep -a "loaded .* GiB at\|GEMM libraries\|prompt chunk\|expert cache auto" $L |
 
 - **DFlash2 drafting** (`"drafting": "dflash2"`, the `dflash2` block, `--draft-conf 0.65`, `--spec 4`): beat the built-in MTP head, a Q8 pack and `--spec 6` in tests. Acceptance measures 79.9% over 1.07M drafts.
 - **Prompt-cache checkpoints** (`--prompt-cache 16 --prompt-cache-every 2048 --prompt-cache-tail --prompt-cache-spread`): a new chat reuses ~8.5K of ~10K tokens of its prompt. Every 1024 filled all 12 slots with one chat.
-- **`--max-context 98304` and `--vram-reserve-mib 1216`:** everything past the 8192 resident KV cells lives in pinned RAM — 0.97 GiB at 96K against 1.29 GiB at 128K — inside the engine's 31.3 GiB memory guard alongside the 16.25 GiB expert arena. 1216 MiB of reserve because 1024 left 464 MiB free at a request start and the engine warns below 512. Raise the reserve, or lower the context, if free VRAM dips again.
+- **`--max-context 98304` and `--vram-reserve-mib 1500`:** everything past the 8192 resident KV cells lives in pinned RAM — 0.97 GiB at 96K against 1.29 GiB at 128K — inside the engine's 31.3 GiB memory guard alongside the 16.25 GiB expert arena. 1500 MiB of reserve leaves ~1.5 GiB free with the browser and editor open, enough for a ~0.7 GiB GPU model from another app (local dictation) without tripping the VRAM guard. Raise the reserve, or move the other app to CPU, if free VRAM dips again.
 - **`--kv int8`, `--kv-resident 8192`, `--prefill 4096`.** `--kv-resident 8192` covers the short prompts this machine sends (91.5% of KV block reads hit VRAM); it is not enough for conversations past ~8K tokens, which is why the tuner offers 49152/65536. `--prefill 4096` is clamped to 2048 at every start because the expert cache cannot lend more prompt buffers — see the queue's item 2.1.
 - **`env: {"STRATA_PREFILL_WARM": "0"}`:** skips the CUDA GEMM warm-up at start (measured 24-45 s across starts). The first request still ran ~69 tok/s overall (98 tok/s generated).
 - **`idle_unload_s: 600`:** cold reload is ~1 min from SATA: ~35 s is 16.25 GiB of experts at 0.47 GiB/s, the rest weights and engine init (the GEMM warm-up is skipped).
@@ -92,6 +105,6 @@ cd ~/.local/opt/strata
 strata launch --stop
 ```
 
-Then copy the hand edits above back in from `strata-qwen4.json` (the launcher writes 128K and a 512 MiB reserve; the running config is 96K and 1216).
+Then copy the hand edits above back in from `strata-qwen4.json` (the launcher writes 128K and a 512 MiB reserve; the running config is 96K and 1500).
 
 Logs: `journalctl --user -u strata`. Per-request speeds: `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log`.

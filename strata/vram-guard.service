@@ -1,0 +1,14 @@
+# Stops strata before the 8 GB card runs out of VRAM and freezes KWin (see strata/vram-guard.py).
+# Install: cp strata/vram-guard.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now vram-guard
+[Unit]
+Description=Stop Strata when the GPU runs out of VRAM (protects the display)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/Documents/Github/local-llm-optimizations/strata/vram-guard.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

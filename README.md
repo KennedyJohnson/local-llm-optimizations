@@ -22,7 +22,7 @@ Ordered by how much they usually help. Each points to the folder with the concre
 3. **Speculative decoding with a small drafter.** A tiny draft model (DFlash2, the model's own MTP head, or n-grams) proposes several tokens; the big model verifies them in one pass. Output is unchanged, throughput rises. Tune draft count and confidence — more isn't always faster. (`strata/`)
 4. **Cache the shared prompt across conversations.** Checkpoint the system prompt so a new chat reuses its shared start instead of re-reading it. Match the cache interval to your longest shared prefix. (`strata/`)
 5. **Quantize the KV cache.** int8 / q8_0 / q4_0 KV lets long context fit in limited VRAM. On a streamed setup (`strata/`) the KV lives in pinned RAM and only the resident window is in VRAM, so the same setting buys memory instead of speed.
-6. **Tune the VRAM reserve.** Decide how much VRAM to leave for the desktop/browser vs. hand to the model's expert cache. Trade it against stutter. (`strata/`)
+6. **Tune the VRAM reserve, and watch other GPU apps.** Decide how much VRAM to leave for the desktop/browser vs. hand to the model's expert cache. Trade it against stutter, and remember non-browser apps can take VRAM too (local voice dictation held ~0.7 GiB on the reference PC). Cap it with a VRAM guard below 400 MiB free. (`strata/`)
 7. **Cache hot experts on the GPU.** Keep frequently-used experts on the GPU, compute the rest on the CPU. Size the cache so other apps still fit. (`llama-cpp/`)
 8. **Make RAM fast.** Because experts stream from RAM, RAM speed and capacity directly set tokens/second on a split setup. (`gpu/ram-overclock.md`)
 9. **Overclock the GPU (power limit + memory) via NVML.** Modest but free gain; works on Wayland where nvidia-settings doesn't. (`gpu/`)
@@ -71,7 +71,7 @@ Where the remaining time actually goes on this machine (50% expert-cache hit, 72
 
 The folders are the reference configs, not a library to copy blindly — read each one's README for what every flag does, then adapt.
 
-- `strata/` — the model server and its run config (the fast path): speculative drafting, prompt-cache checkpoints, VRAM reserve, plus `ab-request.py` for no-restart A/B of the per-request knobs
+- `strata/` — the model server and its run config (the fast path): speculative drafting, prompt-cache checkpoints, VRAM reserve and guard, plus `ab-request.py` for no-restart A/B of the per-request knobs
 - `llama-cpp/` — fallback router config, Ollama override, A/B benchmark script
 - `opencode/` — OpenCode client config and the agent rules for working on a local model
 - `gpu/` — GPU power/memory tune, BIOS Re-Size BAR fix, RAM overclock plan
@@ -85,7 +85,7 @@ No secrets in this repo — configs only. Paths assume `/home/ken`; adjust or sy
 New Strata, llama.cpp or OpenCode releases rename flags and move defaults. Work in this order:
 
 1. **Check the flags before trusting a config.** Read `strata serve --help` and `llama-server --help`; a removed or renamed flag in a committed config fails `python3 scripts/check_configs.py`, which also checks required paths, the context against OpenCode's limit, reserve/cache ranges and duplicate keys. CI runs it on every push and weekly.
-2. **Regenerate the log-derived numbers.** The prefill/decode medians, expert-cache hit rate, draft acceptance and cold start in this README and `strata/README.md` come from the engine log; the greps under "What the log tells you" reproduce them. Update `EXPERIMENT-QUEUE.md` and the READMEs together — the checker fails if the "96K context" and "1216 MiB" claims stop matching `strata/strata-qwen4.json`.
+2. **Regenerate the log-derived numbers.** The prefill/decode medians, expert-cache hit rate, draft acceptance and cold start in this README and `strata/README.md` come from the engine log; the greps under "What the log tells you" reproduce them. Update `EXPERIMENT-QUEUE.md` and the READMEs together — the checker fails if the "96K context" and "1500 MiB" claims stop matching `strata/strata-qwen4.json`.
 3. **Re-run the experiment queue.** Start at the top ranked item, keep a change only if it is ≥3% faster on decode in two paired rounds, and record the cache slot count with every run.
 4. **Roll back a config.** Find the last good version with `git log -p -- strata/strata-qwen4.json`, save it with `git show <sha>:strata/strata-qwen4.json > /tmp/strata-good.json`, copy that over `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json`, then restart the service and check `/v1/models` plus one chat. Do this from a normal terminal, never from an agent session that runs on the model. `llama-cpp/llama-models.ini` rolls back the same way for `llama-server`.
 
