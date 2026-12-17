@@ -22,4 +22,4 @@ jobs:
         with:
           python-version: "3.13"
       - name: Check configs and README claims
-        run: python3 scripts/check_configs.py
+        run: bash scripts/check.sh
