@@ -7,10 +7,11 @@ power-cycled (239k `Failed to allocate NVKMS memory` errors in 2.5 minutes).
 This polls free VRAM every 5 s and stops strata.service when the card is starved,
 which frees ~5 GiB and keeps the desktop alive.
 
-  pc/llm/vram-guard.py                run the guard (what the service does)
-  pc/llm/vram-guard.py --check        print free VRAM and the thresholds, then exit
-  pc/llm/vram-guard.py --simulate 300 dry-run the decision for a fake free-VRAM value
+  strata/vram-guard.py                run the guard (what the service does)
+  strata/vram-guard.py --check        print free VRAM and the thresholds, then exit
+  strata/vram-guard.py --simulate 300 dry-run the decision for a fake free-VRAM value
 """
+import argparse
 import ctypes as C
 import os
 import subprocess
@@ -74,16 +75,18 @@ def stop_strata(free):
 
 
 def main():
+    ap = argparse.ArgumentParser(description="Stop Strata when free VRAM gets too low for the desktop.")
+    ap.add_argument("--check", action="store_true", help="print free VRAM and thresholds, then exit")
+    ap.add_argument("--simulate", type=float, metavar="MIB", help="dry-run the decision for fake free VRAM")
+    a = ap.parse_args()
     nvml.nvmlInit_v2()
-    if len(sys.argv) > 1 and sys.argv[1] == "--check":
+    if a.check:
         free = free_mib()
         print(f"{free:.0f} MiB free, warn {WARN_MIB}, stop {STOP_MIB} below for {STOP_SAMPLES} polls, "
               f"strata {'active' if strata_active() else 'inactive'}")
         return
-
-    simulated = None
-    if len(sys.argv) > 2 and sys.argv[1] == "--simulate":
-        simulated = float(sys.argv[2])
+    if a.simulate is not None:
+        simulated = a.simulate
         if simulated < STOP_MIB:
             print(f"would stop strata at {simulated:.0f} MiB free "
                   f"(after {STOP_SAMPLES} polls of {INTERVAL_S} s)")
@@ -97,6 +100,7 @@ def main():
         f"for {STOP_SAMPLES} polls ({STOP_SAMPLES * INTERVAL_S} s)")
     starved = 0
     warned = False
+    last_idle = 0.0
 
     while True:
         try:
@@ -112,8 +116,10 @@ def main():
             if starved >= STOP_SAMPLES:
                 if strata_active():
                     stop_strata(free)
-                else:
+                    last_idle = 0.0
+                elif time.monotonic() - last_idle > 600:
                     log("strata already stopped, nothing to free")
+                    last_idle = time.monotonic()
                 starved = 0
                 warned = False
         else:
@@ -129,4 +135,5 @@ def main():
         time.sleep(INTERVAL_S)
 
 
-main()
+if __name__ == "__main__":
+    main()

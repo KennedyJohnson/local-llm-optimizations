@@ -1,11 +1,13 @@
-# RAM overclock: 3200 to 3600 (not tried)
+# RAM: staying at 3200 (overclock decided against)
+
+**Decision: no RAM overclock.** All four sticks stay at 3200 (A-XMP). The expected gain (local AI ~8-12%, CPU-bound games ~3-7%, compiles ~2-5%) was not worth the risk of unstable RAM silently corrupting files on four mixed sticks. For faster boots, use the motherboard's fast-boot options instead (e.g. MSI Fast Boot and Memory Fast Boot on the reference board); they do nothing for inference speed but skip POST and DRAM retraining.
 
 The PC has 4x 8 GB DDR4: 2x G.Skill Ripjaws V F4-3600C16-8GVKC (3600 CL16-19-19-39, 1.35 V) and 2x Corsair Vengeance LPX CMK16GX4M2B3200C16 (3200 16-18-18-36, 1.35 V, SK Hynix chips).
-All four run at the slower rating, 3200 (check: `sudo dmidecode -t memory | grep -i 'configured memory speed'`, in Konsole since sudo doesn't work inside the Claude app).
-The idea is to push the Corsair sticks to 3600. They usually reach it but may need 1.40 V and looser timings.
+All four run at the slower rating, 3200 (check: `sudo dmidecode -t memory | grep -i 'configured memory speed'`).
 
-- Expected gain: local AI ~8-12% faster, CPU-bound games ~3-7%, compiles ~2-5%. Optional.
-- Four sticks from two kits is the hard part; many such setups top out at 3200-3466.
+## Reference only: how it would have been done
+
+The idea was to push the Corsair sticks to 3600. They usually reach it but may need 1.40 V and looser timings. Four sticks from two kits is the hard part; many such setups top out at 3200-3466.
 
 ## Steps (BIOS: Del at boot, F7 for Advanced mode, OC tab)
 
@@ -26,8 +28,8 @@ A failed boot usually resets itself after a few tries. If not, press Clear CMOS 
 
 ## Risk
 
-Small for the hardware (1.35 V is stock XMP; DDR4 handles ~1.45 V daily). The real risk is unstable RAM quietly corrupting files, which is what Memtest is for.
+Small for the hardware (1.35 V is stock XMP; DDR4 handles ~1.45 V daily). The real risk is unstable RAM quietly corrupting files, which is why the overclock was decided against on four mixed sticks.
 
 ## Result
 
-Not tried. When it is, record here: speed, timings, voltage, FCLK, SoC voltage, Memtest result, date. Then re-run the local model benchmark.
+Not done; staying at 3200 with A-XMP.

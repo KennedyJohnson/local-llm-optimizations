@@ -14,9 +14,23 @@ A model server turns GGUF model files into an OpenAI-compatible API so any clien
 
 ## Reference machine
 
-Strata 0.2.28 Terminal (control 0.1.76, engine strata-q4-lite 0.1.76 CUDA 13) serving Qwen4-35B-A3B (SC117's abliterated Unsloth UD-IQ4_XS) on `http://127.0.0.1:8081/v1`, model name `qwen4`. 96K context, images on. ~1237 tok/s prefill at the top of the measured range (890-1270 tok/s at 2.5-4K fresh tokens), ~77-90 tok/s decode, ~50% expert cache hit.
+Strata 0.2.28 Terminal (control 0.1.76, engine strata-q4-lite 0.1.76 CUDA 13) serving Qwen4-35B-A3B (SC117's abliterated Unsloth UD-IQ4_XS) on `http://127.0.0.1:18081/v1`, behind `strata-proxy` on `http://127.0.0.1:8081/v1`, model name `qwen4`. 96K context, images on. ~1237 tok/s prefill at the top of the measured range (890-1270 tok/s at 2.5-4K fresh tokens), ~77-90 tok/s decode, ~50% expert cache hit.
 
 The engine's own numbers and how to reproduce them are in "What the log tells you" below; the ranked A/B tests that follow from them are in `../EXPERIMENT-QUEUE.md`.
+
+## Start on demand
+
+`strata.service` is deliberately not enabled: the model holds almost all of an 8 GB card. `strata-proxy.service` starts at login, listens on `127.0.0.1:8081` (the address the client config uses) and forwards to Strata on port 18081. When a request arrives while Strata is stopped, the proxy starts `strata.service`, waits for the model to load, then forwards the request; the first request pays the cold-load time and later ones do not.
+
+```bash
+cp strata-proxy ~/.local/bin/strata-proxy && chmod +x ~/.local/bin/strata-proxy
+cp strata-proxy.service strata.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now strata-proxy   # enables the proxy; strata stays disabled
+systemctl --user start strata                # or just send a request to :8081
+```
+
+llama-server (fallback) also uses port 8081, so stop `strata-proxy` before starting it, and stop llama-server before starting the proxy.
 
 ## Keep the desktop alive: VRAM guard and other GPU apps
 
@@ -46,7 +60,7 @@ strata serve: decode expert cache hit rate: 56.8% (3365 hits / 5926 lookups); 17
 - `drafts accepted N of M` is the drafter's hit rate; this machine sits at 79.9% overall. Upstream measured both `--spec 2` and `--spec 6` as slower than 4, which is the value its setup writes; `--spec 3` is the one window still worth a try.
 - `decode expert cache hit rate` is the real bottleneck: at ~50% the CPU pool computes half of every token's experts (`72 us per missed expert`), and no flag left in the config changes that by much.
 - `expert cache auto: ... -> N slots` must be recorded with every measurement: `auto` sized 767, 761 and 1139 slots on three starts of the same config, depending on how much VRAM other programs held at load.
-- Start-up lines give the cold start: `loaded 16.25 GiB at 0.47 GiB/s` (~35 s from the SATA SSD) and `warmed the BF16 and FP16 GEMM libraries ... in 39306 ms` (`STRATA_PREFILL_WARM=0 skips`).
+- Start-up lines give the cold start: `loaded 16.25 GiB at 0.47 GiB/s` (~35 s from the SATA SSD before the NVMe move; the same files on NVMe cut the full cold start to ~20 s to first token) and `warmed the BF16 and FP16 GEMM libraries ... in 39306 ms` (`STRATA_PREFILL_WARM=0 skips`).
 - `prompt chunk 4096 -> 2048 tokens so its buffers fit in every expert cache` means the configured `--prefill` is being clamped; the chunk size is what actually runs.
 
 ```bash
@@ -73,11 +87,13 @@ grep -a "loaded .* GiB at\|GEMM libraries\|prompt chunk\|expert cache auto" $L |
    ./python/bin/python3.12 tools/dflash2_pack.py $D/model.safetensors $D/config.json $D/qwen4-dflash2-q4.pack --q4_0 --q4_0-selector
    ```
    The safetensors file can be deleted afterwards.
-5. Install the config and service:
+5. Install the config, service and start-on-demand proxy:
    ```bash
    cp strata-qwen4.json ~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json
-   cp strata.service ~/.config/systemd/user/
-   systemctl --user daemon-reload && systemctl --user enable --now strata
+   cp strata-proxy ~/.local/bin/strata-proxy && chmod +x ~/.local/bin/strata-proxy
+   cp strata.service strata-proxy.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now strata-proxy   # strata stays disabled; the proxy starts it on demand
    ```
 
 ### The hand edits in `strata-qwen4.json` and why
@@ -87,7 +103,7 @@ grep -a "loaded .* GiB at\|GEMM libraries\|prompt chunk\|expert cache auto" $L |
 - **`--max-context 98304` and `--vram-reserve-mib 1500`:** everything past the 8192 resident KV cells lives in pinned RAM — 0.97 GiB at 96K against 1.29 GiB at 128K — inside the engine's 31.3 GiB memory guard alongside the 16.25 GiB expert arena. 1500 MiB of reserve leaves ~1.5 GiB free with the browser and editor open, enough for a ~0.7 GiB GPU model from another app (local dictation) without tripping the VRAM guard. Raise the reserve, or move the other app to CPU, if free VRAM dips again.
 - **`--kv int8`, `--kv-resident 8192`, `--prefill 4096`.** `--kv-resident 8192` covers the short prompts this machine sends (91.5% of KV block reads hit VRAM); it is not enough for conversations past ~8K tokens, which is why the tuner offers 49152/65536. `--prefill 4096` is clamped to 2048 at every start because the expert cache cannot lend more prompt buffers — see the queue's item 2.1.
 - **`env: {"STRATA_PREFILL_WARM": "0"}`:** skips the CUDA GEMM warm-up at start (measured 24-45 s across starts). The first request still ran ~69 tok/s overall (98 tok/s generated).
-- **`idle_unload_s: 600`:** cold reload is ~1 min from SATA: ~35 s is 16.25 GiB of experts at 0.47 GiB/s, the rest weights and engine init (the GEMM warm-up is skipped).
+- **`idle_unload_s: 600`:** cold reload was ~1 min from SATA (~35 s is 16.25 GiB of experts at 0.47 GiB/s, the rest weights and engine init; the GEMM warm-up is skipped); after moving the model files to NVMe it is ~20 s to first token.
 - **`aliases: qwen4`.**
 - **`effort: low`, `thinking: on`, `reasoning_budget_tokens: 0`:** low reasoning effort, no budget cap.
 
@@ -107,4 +123,4 @@ strata launch --stop
 
 Then copy the hand edits above back in from `strata-qwen4.json` (the launcher writes 128K and a 512 MiB reserve; the running config is 96K and 1500).
 
-Logs: `journalctl --user -u strata`. Per-request speeds: `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log`.
+Logs: `journalctl --user -u strata` (and `-u strata-proxy` for the proxy). Per-request speeds: `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log`.

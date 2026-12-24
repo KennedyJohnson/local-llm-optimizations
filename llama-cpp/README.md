@@ -16,7 +16,7 @@ llama.cpp is the baseline every local-LLM setup should be able to run: it serves
 
 ## Reference machine
 
-RTX 3070 8 GB + 32 GB RAM, llama.cpp b12992 (needs b12973+), model in `~/.local/share/llm/`. Fallback speeds: ~70 tok/s whole-file edits, ~46 writing new code; ~40-48 writing / ~500 reading with the MTP head alone. Strata and llama-server both use port 8081 — stop one before starting the other.
+RTX 3070 8 GB + 32 GB RAM, llama.cpp b12992 (needs b12973+), model in `~/.local/share/llm/`. Fallback speeds: ~70 tok/s whole-file edits, ~46 writing new code; ~40-48 writing / ~500 reading with the MTP head alone. Strata (through `strata-proxy`) and llama-server both use port 8081 — stop `strata-proxy` before starting llama-server, and vice versa.
 
 ### Files
 

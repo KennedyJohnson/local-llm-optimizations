@@ -1,13 +1,11 @@
-# Strata server for OpenCode: Qwen4-35B-A3B on http://127.0.0.1:8081/v1.
-# Install: cp strata/strata.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now strata
+# Strata server for OpenCode: Qwen4-35B-A3B on http://127.0.0.1:18081/v1 (reached through strata-proxy on 8081).
+# Install: cp strata/strata.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+# Not enabled: start on demand only with `systemctl --user start strata`, or let strata-proxy start it.
 [Unit]
 Description=Strata inference server (for OpenCode)
 After=default.target
 
 [Service]
-ExecStart=%h/.local/opt/strata/control/bin/strata serve --profile %h/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json --host 127.0.0.1 --port 8081
+ExecStart=%h/.local/opt/strata/control/bin/strata serve --profile %h/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json --host 127.0.0.1 --port 18081
 Restart=on-failure
 RestartSec=10
-
-[Install]
-WantedBy=default.target

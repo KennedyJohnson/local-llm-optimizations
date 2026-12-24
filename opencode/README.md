@@ -12,7 +12,7 @@ The client config points a coding agent (OpenCode, which also powers T3 Code) at
 
 ## Reference machine
 
-Provider `llamacpp` (the name is historical; it points at Strata on `http://127.0.0.1:8081/v1`), model `llamacpp/qwen4`: 96K context, `limit.input` 81920, output 16384, text + image, reasoning and tool calls on. Those limits must track the server's `--max-context` (`strata/strata-qwen4.json`).
+Provider `strata` (it points at Strata through `strata-proxy` on `http://127.0.0.1:8081/v1`; the proxy starts the server on demand and forwards to port 18081), model `strata/qwen4`: 96K context, `limit.input` 81920, output 16384, text + image, reasoning and tool calls on. Those limits must track the server's `--max-context` (`strata/strata-qwen4.json`).
 
 ```bash
 cp opencode.json ~/.config/opencode/

@@ -24,11 +24,11 @@ Ordered by how much they usually help. Each points to the folder with the concre
 5. **Quantize the KV cache.** int8 / q8_0 / q4_0 KV lets long context fit in limited VRAM. On a streamed setup (`strata/`) the KV lives in pinned RAM and only the resident window is in VRAM, so the same setting buys memory instead of speed.
 6. **Tune the VRAM reserve, and watch other GPU apps.** Decide how much VRAM to leave for the desktop/browser vs. hand to the model's expert cache. Trade it against stutter, and remember non-browser apps can take VRAM too (local voice dictation held ~0.7 GiB on the reference PC). Cap it with a VRAM guard below 400 MiB free. (`strata/`)
 7. **Cache hot experts on the GPU.** Keep frequently-used experts on the GPU, compute the rest on the CPU. Size the cache so other apps still fit. (`llama-cpp/`)
-8. **Make RAM fast.** Because experts stream from RAM, RAM speed and capacity directly set tokens/second on a split setup. (`gpu/ram-overclock.md`)
+8. **Make RAM fast.** Because experts stream from RAM, RAM speed and capacity directly set tokens/second on a split setup — up to the point where the overclock is stable: on the reference machine four mixed sticks were left at 3200 rather than risk silently corrupting files. (`gpu/ram-overclock.md`)
 9. **Overclock the GPU (power limit + memory) via NVML.** Modest but free gain; works on Wayland where nvidia-settings doesn't. (`gpu/`)
 10. **Turn on Re-Size BAR in the BIOS.** A larger BAR1 window helps and can stop video decode from freezing the PC. (`gpu/`)
-11. **Keep weights out of swap.** Low swappiness stops the kernel pushing RAM-resident experts to slow disk. (`system/`)
-12. **Unload when idle; put every runtime-read model file on fast storage.** Idle unload frees the GPU/RAM between sessions. Keep every file the server reads per prompt or token on an SSD, not just the weights: on the reference machine the 11.5 GB n-gram (PLE) table sat on a spinning disk and Strata's direct random reads pulled decode down to ~8 tok/s; with the table on the SSD the same setup ran ~70 tok/s overall (~90-98 tok/s generated) with Brave and T3 Code open. Storage speed also sets the reload cost after idle unload. (`strata/`, `llama-cpp/`)
+11. **Keep weights out of disk swap.** With a disk swapfile, low swappiness stops the kernel pushing RAM-resident experts to slow disk. If you add compressed zram at a higher swap priority, swappiness 100 + page-cluster 0 sends pressure to zram first while the disk swapfile stays the fallback; cap dirty writeback so large copies cannot fill RAM and stall. (`system/`)
+12. **Unload when idle; put every runtime-read model file on fast storage.** Idle unload frees the GPU/RAM between sessions; a small local proxy can start the server on the first request so the client never has to launch it by hand. Keep every file the server reads per prompt or token on an SSD or NVMe, not just the weights: on the reference machine the 11.5 GB n-gram (PLE) table sat on a spinning disk and Strata's direct random reads pulled decode down to ~8 tok/s; with the table on the SSD the same setup ran ~70 tok/s overall (~90-98 tok/s generated) with Brave and T3 Code open. Storage speed also sets the reload cost after idle unload. (`strata/`, `llama-cpp/`)
 
 ## Tune it with a bigger model — and keep searching
 
@@ -47,14 +47,14 @@ Re-benchmark whatever you find, and record the failures in "Tried and rejected" 
 
 ## Worked example: the reference machine
 
-RTX 3070 8 GB, 32 GB DDR4-3200 (4x 8 GB), Ryzen 5 3600, SATA SSD. Measured speeds (cold cache unless noted):
+RTX 3070 8 GB, 32 GB DDR4-3200 (4x 8 GB), Ryzen 5 3600, SATA SSD for the root filesystem and a 1 TB NVMe for model files and swap. Measured speeds (cold cache unless noted):
 
 | Setup | Writing | Notes |
 |---|---|---|
 | Strata + DFlash2 (current) | ~90 tok/s new code, ~75 prose | ~1237 tok/s prefill on a 3K prompt (890-1270 over 181 measured requests), 89 tok/s decode on that prompt, 77 tok/s median over 660 answers of 500+ tokens. 13/15 on a coding test |
 | llama.cpp fallback | ~70 tok/s whole-file edits, ~46 new code | ~40-48 writing / ~500 reading with the built-in MTP head alone |
 
-Cold start after the 10 min idle unload is ~1 min: ~35 s of that is 16.25 GiB of experts at 0.47 GiB/s from SATA. The config sets `STRATA_PREFILL_WARM=0` in `env`, skipping the 24-45 s CUDA GEMM warm-up seen in the log; the first request still ran ~69 tok/s overall (98 tok/s generated). An NVMe move cuts the expert read to a few seconds. The GPU tune adds ~7%. To adapt any folder's config to your machine, change the model paths, the VRAM reserve, and the cache sizes to fit your hardware — the flags and their effects stay the same.
+Cold start after the 10 min idle unload was ~1 min while 16.25 GiB of experts streamed at 0.47 GiB/s from a SATA SSD. Moving the expert arena and the 11.5 GB PLE table to a 1 TB NVMe (PCIe 3.0 x4, ~3.5 GB/s) cut the same cold start to ~20 s to first token. The config sets `STRATA_PREFILL_WARM=0` in `env`, skipping the 24-45 s CUDA GEMM warm-up seen in the log; the first request still ran ~69 tok/s overall (98 tok/s generated). The GPU tune adds ~7%. To adapt any folder's config to your machine, change the model paths, the VRAM reserve, and the cache sizes to fit your hardware — the flags and their effects stay the same.
 
 Where the remaining time actually goes on this machine (50% expert-cache hit, 72 µs per CPU-computed expert), and the ranked A/B tests that follow from it: `EXPERIMENT-QUEUE.md`.
 
@@ -66,16 +66,17 @@ Where the remaining time actually goes on this machine (50% expert-cache hit, 72
 - **gpu-unlock kernel module** (FP16/BF16 rate unlock): Secure Boot wouldn't enroll the MOK key, and the expected gain for int4 GGUF is only 0-15%. Not worth it for quantized inference.
 - **DFlash2 Q8 pack and `--spec 6`:** both slower than the Q4 pack at `--spec 4`. Bigger drafter / more draft tokens isn't automatically faster.
 - **Prompt-cache checkpoints every 1024 tokens:** one chat filled all 12 cache slots; 2048 fixed it. Cache granularity has to match your prefix reuse pattern.
+- **Overclocking four mixed DDR4 sticks from 3200 to 3600:** expected ~8-12% for local AI, decided against because unstable RAM silently corrupts files and the gain is small next to the risk. (`gpu/ram-overclock.md`)
 
 ## Repo layout
 
 The folders are the reference configs, not a library to copy blindly — read each one's README for what every flag does, then adapt.
 
-- `strata/` — the model server and its run config (the fast path): speculative drafting, prompt-cache checkpoints, VRAM reserve and guard, plus `ab-request.py` for no-restart A/B of the per-request knobs
+- `strata/` — the model server and its run config (the fast path): speculative drafting, prompt-cache checkpoints, VRAM reserve and guard, the start-on-demand proxy, plus `ab-request.py` for no-restart A/B of the per-request knobs
 - `llama-cpp/` — fallback router config, Ollama override, A/B benchmark script
 - `opencode/` — OpenCode client config and the agent rules for working on a local model
-- `gpu/` — GPU power/memory tune, BIOS Re-Size BAR fix, RAM overclock plan
-- `system/` — swappiness setting
+- `gpu/` — GPU power/memory tune, BIOS Re-Size BAR fix, RAM overclock notes
+- `system/` — zram, swappiness and dirty-writeback settings
 - `EXPERIMENT-QUEUE.md` — ranked A/B tests, what the engine log already proves, and why they need a stopped server
 
 No secrets in this repo — configs only. Paths assume `/home/ken`; adjust or symlink on another machine.
@@ -84,7 +85,7 @@ No secrets in this repo — configs only. Paths assume `/home/ken`; adjust or sy
 
 New Strata, llama.cpp or OpenCode releases rename flags and move defaults. Work in this order:
 
-1. **Check the flags before trusting a config.** Read `strata serve --help` and `llama-server --help`; a removed or renamed flag in a committed config fails `python3 scripts/check_configs.py`, which also checks required paths, the context against OpenCode's limit, reserve/cache ranges and duplicate keys. CI runs it on every push and weekly.
+1. **Check the flags before trusting a config.** Read `strata serve --help` and `llama-server --help`; `python3 scripts/check_configs.py` checks required flags still present in the config, required paths (`--check-paths` additionally verifies they exist), the context against OpenCode's limit, reserve/cache ranges, duplicate keys, ports across the service/proxy/client, and the doc claims. It does **not** know every engine flag, so a renamed optional flag can still slip through; CI runs the checker on every push and weekly.
 2. **Regenerate the log-derived numbers.** The prefill/decode medians, expert-cache hit rate, draft acceptance and cold start in this README and `strata/README.md` come from the engine log; the greps under "What the log tells you" reproduce them. Update `EXPERIMENT-QUEUE.md` and the READMEs together — the checker fails if the "96K context" and "1500 MiB" claims stop matching `strata/strata-qwen4.json`.
 3. **Re-run the experiment queue.** Start at the top ranked item, keep a change only if it is ≥3% faster on decode in two paired rounds, and record the cache slot count with every run.
 4. **Roll back a config.** Find the last good version with `git log -p -- strata/strata-qwen4.json`, save it with `git show <sha>:strata/strata-qwen4.json > /tmp/strata-good.json`, copy that over `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json`, then restart the service and check `/v1/models` plus one chat. Do this from a normal terminal, never from an agent session that runs on the model. `llama-cpp/llama-models.ini` rolls back the same way for `llama-server`.

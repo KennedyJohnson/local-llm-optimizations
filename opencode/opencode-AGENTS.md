@@ -1,6 +1,6 @@
 # Global guidance
 
-You run on Ken's PC through the local Strata server, reading text and images. Model: `llamacpp/qwen4` (Qwen4-35B-A3B, uncensored, 96K context). There is no cloud model: everything stays on this machine, so reading private files is fine. Never send secrets, tokens or personal data to outside services (web search queries, pastebins, APIs).
+You run on Ken's PC through the local Strata server, reading text and images. Model: `strata/qwen4` (Qwen4-35B-A3B, uncensored, 96K context). There is no cloud model: everything stays on this machine, so reading private files is fine. Never send secrets, tokens or personal data to outside services (web search queries, pastebins, APIs).
 
 ## How to work
 - Read the repo's `AGENTS.md` (older repos: `CLAUDE.md`) first. It has the exact commands, rules and "done when" check. Follow it over anything here.
@@ -48,7 +48,7 @@ README with one-line pitch, live link and demo GIF; add a card to the portfolio 
 - When stuck or needing a second opinion, consult DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`) as a subagent with the model set.
 
 ## The local model server
-- Strata, user service `strata` on 127.0.0.1:8081 (OpenAI API, model name `qwen4`). Run config: `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json` (copy in `home-automation/pc/llm/strata-qwen4.json`), OpenCode config `~/.config/opencode/opencode.json`. Details: `home-automation/docs/pc-linux-setup.md`.
+- Strata, user service `strata` on 127.0.0.1:18081 behind `strata-proxy` on 127.0.0.1:8081 (OpenAI API, model name `qwen4`). Run config: `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.json` (copy in `home-automation/pc/llm/strata-qwen4.json`), OpenCode config `~/.config/opencode/opencode.json`. Details: `home-automation/docs/pc-linux-setup.md`.
 - Status/logs: `systemctl --user status strata`, `journalctl --user -u strata -n 50`, per-request speed in `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log`.
 - Never restart or stop `strata` yourself: you are running on it, and a restart kills your own session. Config changes need a restart, so ask Ken to do it.
 - After 10 min idle it unloads; the next request waits ~2 min while it reloads.

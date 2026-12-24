@@ -56,7 +56,7 @@ def log_path(config):
         sys.exit(f"cannot read the log path from {config}: {e} (pass --log)")
 
 
-def healthy(url, timeout=10):
+def healthy(url, timeout=45):
     try:
         with urllib.request.urlopen(url + "/health", timeout=timeout):
             return True
@@ -126,7 +126,7 @@ def main():
     ap.add_argument("--url", default=DEFAULT_URL)
     ap.add_argument("--config", default=str(DEFAULT_CONFIG), help="run config, for its log path")
     ap.add_argument("--log", help="engine log (default: the run config's \"log\")")
-    ap.add_argument("--timeout", type=int, default=900, help="seconds per request (a cold start needs ~120)")
+    ap.add_argument("--timeout", type=int, default=900, help="seconds per request (a cold start needs ~20 s on NVMe)")
     ap.add_argument("--out", help="write the rows as JSON here")
     a = ap.parse_args()
 
@@ -135,8 +135,8 @@ def main():
     if not log.exists():
         sys.exit(f"no engine log at {log}")
     if not healthy(url):
-        sys.exit(f"{url} is not serving. Start it first: systemctl --user start strata\n"
-                 "This script never starts or stops the server.")
+        sys.exit(f"{url} is not serving (it may still be cold-starting through strata-proxy; re-run in a minute).\n"
+                 "Check: systemctl --user status strata; this script never starts or stops the server.")
 
     arms = [tune_dict(x) for x in a.arm]
     names = [", ".join(f"{k}={v}" for k, v in t.items()) or "default" for t in arms]
