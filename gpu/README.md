@@ -22,7 +22,7 @@ Above 4G Decoding + Re-Size BAR Support lifts the GPU's BAR1 window from 256 MB 
 
 ## RAM speed
 
-Because MoE experts stream from system RAM, RAM speed directly sets tokens/second on a split setup. `ram-overclock.md` is the plan to push mixed DDR4 kits from 3200 to 3600 MT/s (~8-12% expected for local AI). Not tried yet.
+Because MoE experts stream from system RAM, RAM speed directly sets tokens/second on a split setup. `ram-overclock.md` has the reference steps for pushing mixed DDR4 kits from 3200 to 3600 MT/s (~8-12% expected for local AI), and why it was decided against here: four mixed sticks risk silently corrupting files.
 
 ## Reference machine
 

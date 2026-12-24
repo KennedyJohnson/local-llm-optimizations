@@ -6,6 +6,7 @@ Parses:
   opencode/opencode.json     the client that talks to it
   llama-cpp/llama-models.ini the llama.cpp fallback preset
   strata/strata.service      the port and profile the service starts
+  strata/strata-proxy        the start-on-demand proxy ports in front of it
 
 and fails when:
   - a file does not parse, or a JSON object / ini section repeats a key;
@@ -14,7 +15,8 @@ and fails when:
   - the numbers are outside a sane range for the 8 GB reference machine
     (context, VRAM reserve, KV window, prompt-cache slots, batch sizes, cache);
   - the client asks for more context than the server serves, or the ports
-    disagree;
+    disagree (the proxy must forward to the service, and the client must talk
+    to the proxy or the service);
   - the READMEs claim a context or VRAM reserve that the config does not have
     (the "96K context" / "1500 MiB" numbers).
 
@@ -40,6 +42,7 @@ STRATA = ROOT / "strata" / "strata-qwen4.json"
 OPENCODE = ROOT / "opencode" / "opencode.json"
 INI = ROOT / "llama-cpp" / "llama-models.ini"
 SERVICE = ROOT / "strata" / "strata.service"
+PROXY = ROOT / "strata" / "strata-proxy"
 DOCS = (ROOT / "README.md", ROOT / "strata" / "README.md")
 
 # Flags that take no value. Everything else needs one.
@@ -268,21 +271,45 @@ def check_strata(c: Check, path: Path, check_paths: bool) -> dict | None:
 
 
 # --------------------------------------------------------------------------- OpenCode
-def check_opencode(c: Check, path: Path, strata: dict | None, service_port: int | None) -> int | None:
+def check_proxy(c: Check, service_port: int | None) -> int | None:
+    """Validate the start-on-demand proxy and return the port it listens on."""
+    try:
+        text = PROXY.read_text(encoding="utf-8")
+    except OSError as e:
+        c.err(f"{rel(PROXY)}: cannot read ({e})")
+        return None
+    listen = re.search(r'LISTEN\s*=\s*\("127\.0\.0\.1",\s*(\d+)\)', text)
+    backend = re.search(r'BACKEND\s*=\s*\("127\.0\.0\.1",\s*(\d+)\)', text)
+    if not listen or not backend:
+        c.err(f"{rel(PROXY)}: LISTEN/BACKEND must be (\"127.0.0.1\", port)")
+        return None
+    listen_port, backend_port = int(listen.group(1)), int(backend.group(1))
+    if not (1 <= listen_port <= 65535 and 1 <= backend_port <= 65535):
+        c.err(f"{rel(PROXY)}: ports must be in 1..65535")
+        return None
+    if listen_port == backend_port:
+        c.err(f"{rel(PROXY)}: LISTEN and BACKEND cannot use the same port {listen_port}")
+    if service_port is not None and backend_port != service_port:
+        c.err(f"{rel(PROXY)}: BACKEND port {backend_port} does not match strata/strata.service --port {service_port}")
+    return listen_port
+
+
+def check_opencode(c: Check, path: Path, strata: dict | None, service_port: int | None,
+                   proxy_port: int | None) -> int | None:
     """Validate the client and return the context it asks for."""
     data = load_json(c, path)
     if data is None:
         return None
     where = rel(path)
     providers = data.get("provider")
-    provider = providers.get("llamacpp") if isinstance(providers, dict) else None
+    provider = providers.get("strata") if isinstance(providers, dict) else None
     if not isinstance(provider, dict):
-        c.err(f"{where}: provider.llamacpp is missing")
+        c.err(f"{where}: provider.strata is missing")
         return None
     options = provider.get("options") or {}
     base = options.get("baseURL")
     if not isinstance(base, str):
-        c.err(f"{where}: provider.llamacpp.options.baseURL is missing")
+        c.err(f"{where}: provider.strata.options.baseURL is missing")
         port = None
     else:
         parts = urlsplit(base)
@@ -294,8 +321,9 @@ def check_opencode(c: Check, path: Path, strata: dict | None, service_port: int 
             port = None
         if port is None:
             c.err(f"{where}: baseURL {base!r} has no port")
-        elif service_port is not None and port != service_port:
-            c.err(f"{where}: baseURL port {port} does not match strata/strata.service --port {service_port}")
+        elif port not in (service_port, proxy_port):
+            allowed = ", ".join(str(p) for p in (proxy_port, service_port) if p is not None)
+            c.err(f"{where}: baseURL port {port} does not match strata-proxy LISTEN or strata/strata.service --port ({allowed})")
         if not (parts.path or "").endswith("/v1"):
             c.err(f"{where}: baseURL {base!r} should end in /v1")
 
@@ -307,7 +335,7 @@ def check_opencode(c: Check, path: Path, strata: dict | None, service_port: int 
     else:
         name = selected.split("/", 1)[1]
         if name not in models:
-            c.err(f"{where}: model {selected!r} is not defined under provider.llamacpp.models")
+            c.err(f"{where}: model {selected!r} is not defined under provider.strata.models")
         model = models.get(name) or {}
         limit = model.get("limit") or {}
         context = int_value(c, where, limit.get("context"), "limit.context", 4096, 262144)
@@ -494,8 +522,9 @@ def main() -> int:
 
     c = Check()
     service_port = check_service(c)
+    proxy_port = check_proxy(c, service_port)
     strata = check_strata(c, STRATA, opts.check_paths)
-    opencode_context = check_opencode(c, OPENCODE, strata, service_port)
+    opencode_context = check_opencode(c, OPENCODE, strata, service_port, proxy_port)
     check_ini(c, INI, opencode_context, opts.check_paths)
     check_docs(c, strata)
 

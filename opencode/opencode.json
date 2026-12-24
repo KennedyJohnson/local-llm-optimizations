@@ -2,7 +2,7 @@
   "$schema": "https://opencode.ai/config.json",
   "share": "disabled",
   "provider": {
-    "llamacpp": {
+    "strata": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Strata (local)",
       "options": {
@@ -33,6 +33,6 @@
       }
     }
   },
-  "model": "llamacpp/qwen4",
-  "small_model": "llamacpp/qwen4"
+  "model": "strata/qwen4",
+  "small_model": "strata/qwen4"
 }

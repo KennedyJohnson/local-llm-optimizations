@@ -25,7 +25,7 @@ From `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log` (1450 re
 | KV streaming | median **91.5%** of block reads hit VRAM, min 74.2% | `--kv-resident 8192` is enough for the short prompts this machine actually sends. |
 | Prefill, 2.5-4K fresh tokens | 890-1270 tok/s, median **1018** (181 requests ≥2K) | The README's ~1237 tok/s is the top of the range, not the average. |
 | Decode, answers ≥500 tokens | median **77 tok/s**, max 143.6 | 660 answers. Shorter ones read higher (75-97 tok/s today, on 3 requests), so compare like with like. |
-| Expert arena load | 16.25 GiB at 0.47 GiB/s ≈ **35 s** | This is the SATA SSD read that dominates the cold start. |
+| Expert arena load | 16.25 GiB at 0.47 GiB/s ≈ **35 s** | This was the SATA SSD read that dominated the cold start; after moving the model files to NVMe the cold start is ~20 s to first token. |
 | GEMM library warm | **39.3 s, 40.0 s, 2.5 s** on the last three starts | Up to 40 s of the cold start is a warm-up, and it varied 16x between starts on unchanged hardware. |
 | Prompt chunk | `prompt chunk 4096 -> 2048 tokens so its buffers fit in every expert cache` | The configured `--prefill 4096` is being halved at every start. |
 | VRAM sanity warning | `464 MiB of the card's memory are free at the start of this request` | The engine's own line asks for `--vram-reserve-mib 1280` when this nears 512 MiB; below that the driver pages VRAM to system RAM and decode collapses. |
@@ -124,12 +124,12 @@ Record the chunk size in that log line: if it still says 2048, the change bought
 
 ## Tier 3 — hardware
 
-**3.1 NVMe.** The arena read is 16.25 GiB at 0.47 GiB/s ≈ 35 s of every cold start. At an NVMe's 3-5 GB/s the same read is 3-6 s (arithmetic from the logged rate, not a measurement). With the GEMM warm-up skipped via `env`, the arena read dominates the ~60 s start. No config change; the only item here that is a guaranteed win.
+**3.1 NVMe.** *(done)* A 1 TB NVMe was installed and the expert arena, PLE table, prepared model and swap moved onto it. The cold start after the 10 min idle unload dropped from ~1 min to ~20 s to first token, and the desktop no longer lags during a reload; writing and prompt speed are unchanged, as expected (storage only affects load time).
 
-**3.2 Nothing else on this box.** RAM is already 4x8 GB DDR4-3200 and the expert path is bandwidth-bound; the GPU tune (250 W, +1000 MHz VRAM offset) is applied; BAR1 reports the full 8192 MiB, so Re-Size BAR is on; swappiness is 10. The next bandwidth win is a different platform, not a flag.
+**3.2 Nothing else on this box.** RAM is already 4x8 GB DDR4-3200 and the expert path is bandwidth-bound; the GPU tune (250 W, +1000 MHz VRAM offset) is applied; BAR1 reports the full 8192 MiB, so Re-Size BAR is on; swap is 8 GB zram at priority 100 plus a 16 GB NVMe swapfile, with swappiness 100 / page-cluster 0 for zram and dirty writeback capped at 128 MiB / 1 GiB. The RAM overclock to 3600 was decided against. The next bandwidth win is a different platform, not a flag.
 
 ## Why this needs you, not the agent
 
 The server serves the session doing the work: `systemctl --user stop/start strata` kills the conversation mid-answer, and starting a second engine to benchmark would evict the live one or OOM the 32 GB of RAM (the expert arena alone is 16.25 GiB plus ~1 GiB of pinned KV). So the agent can read configs and logs and propose the arms; only you can stop the server, run an arm, and start it again.
 
-Suggested sequence for one sitting: 0.2 (noise floor), 1.1 (pin the cache), 2.1 (prefill), 2.6 (warm), 2.4 (draft floor), 2.3 (long context), then the NVMe. Keep any arm that clears 3% on two paired rounds; revert anything that leaves under 512 MiB VRAM free.
+Suggested sequence for one sitting: 0.2 (noise floor), 1.1 (pin the cache), 2.1 (prefill), 2.6 (warm), 2.4 (draft floor), 2.3 (long context). The NVMe (3.1) is done. Keep any arm that clears 3% on two paired rounds; revert anything that leaves under 512 MiB VRAM free.
