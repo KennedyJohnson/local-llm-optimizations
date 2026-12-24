@@ -92,7 +92,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
         try:
             while True:
-                chunk = resp.read(8192)
+                chunk = resp.read1(8192)  # return data as soon as it arrives so SSE/token streams are not buffered
                 if not chunk:
                     break
                 self.wfile.write(chunk)
