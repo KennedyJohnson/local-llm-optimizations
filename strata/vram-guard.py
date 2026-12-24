@@ -135,7 +135,5 @@ def main():
         time.sleep(INTERVAL_S)
 
 
-main()
-
 if __name__ == "__main__":
     main()
