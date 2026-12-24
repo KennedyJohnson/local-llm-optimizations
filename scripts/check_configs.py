@@ -229,7 +229,9 @@ def check_strata(c: Check, path: Path, check_paths: bool) -> dict | None:
     if expert_cache != "auto":
         int_value(c, where, expert_cache, "--expert-cache", 1, 65536)
 
-    int_value(c, where, data.get("port"), "port", 1, 65535)
+    port = int_value(c, where, data.get("port"), "port", 1, 65535)
+    if port is not None:
+        data["_port"] = port
     for key in ("model_name", "arch", "exe", "drafting", "aliases"):
         if not isinstance(data.get(key), str) or not data[key]:
             c.err(f"{where}: {key} is missing")
@@ -524,6 +526,8 @@ def main() -> int:
     service_port = check_service(c)
     proxy_port = check_proxy(c, service_port)
     strata = check_strata(c, STRATA, opts.check_paths)
+    if strata and service_port is not None and strata.get("_port") not in (None, service_port):
+        c.err(f"{rel(STRATA)}: port {strata['_port']} does not match strata/strata.service --port {service_port}")
     opencode_context = check_opencode(c, OPENCODE, strata, service_port, proxy_port)
     check_ini(c, INI, opencode_context, opts.check_paths)
     check_docs(c, strata)

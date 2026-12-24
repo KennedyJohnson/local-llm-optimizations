@@ -43,7 +43,7 @@
  "arch": "qwen4exp_q4_lite",
  "log": "/home/ken/.local/share/strata/install/strata-qwen4-35b-a3b-ud-iq4_xs.log",
  "lib_dirs": [],
- "port": 8080,
+ "port": 18081,
  "drafting": "dflash2",
  "effort": "low",
  "thinking": "on",

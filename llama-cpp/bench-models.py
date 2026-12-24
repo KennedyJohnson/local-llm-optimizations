@@ -53,7 +53,10 @@ def run_py(code, tests):
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "t.py"
         p.write_text(code + "\n\n" + tests + "\n")
-        r = subprocess.run([sys.executable, str(p)], capture_output=True, text=True, timeout=90)
+        try:
+            r = subprocess.run([sys.executable, str(p)], capture_output=True, text=True, timeout=90)
+        except subprocess.TimeoutExpired:
+            return False, "timeout"
         tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
         return r.returncode == 0, tail[0][:300]
 
@@ -161,7 +164,7 @@ def strata_up():
     r = subprocess.run(["systemctl", "--user", "is-active", "strata"], capture_output=True, text=True)
     if r.stdout.strip() == "active":
         why.append("strata.service is active")
-    r = subprocess.run(["pgrep", "-af", "strata --serve"], capture_output=True, text=True)
+    r = subprocess.run(["pgrep", "-af", "strata (serve|launch|--serve)"], capture_output=True, text=True)
     if r.stdout.strip():
         why.append(r.stdout.strip())
     return "\n  ".join(why)
